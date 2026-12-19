@@ -7,4 +7,5 @@ export const WORKSPACE_PAGES: Record<WorkspaceId, string> = {
 	"security-tools": "/security-tools.html",
 	"schema-tools": "/schema-tools.html",
 	"query-builder": "/query-builder.html",
+	"plugin-registration": "/plugin-registration.html",
 };

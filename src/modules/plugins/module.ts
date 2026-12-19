@@ -12,6 +12,15 @@ export const pluginsModule: ModuleDefinition = {
 	order: 10,
 	areas: [
 		{
+			id: "plugins.registration",
+			label: "Registration",
+			breadcrumb: ["Plug-ins", "Registration"],
+			tooltip: "Read the Registration of the page or a saved environment: Packages, Assemblies, Plug-in Types, Plug-in Steps and Images",
+			keywords: ["plugin", "plug-in registration", "sdk message processing step", "package", "assembly", "plug-in type", "image", "run order"],
+			fit: "workspace",
+			workspace: { id: "plugin-registration" },
+		},
+		{
 			id: "plugins.steps",
 			label: "Steps",
 			breadcrumb: ["Plug-ins", "Steps"],

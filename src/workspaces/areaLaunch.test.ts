@@ -58,6 +58,20 @@ describe("areaWorkspaceLaunch", () => {
 		});
 	});
 
+	it("opens Plug-in Registration on the page's tab with no step to arrive at", () => {
+		expect(areaWorkspaceLaunch({ id: "plugin-registration" }, context)).toEqual({
+			id: "plugin-registration",
+			launch: { tabId: 7, environmentId: null, stepId: null, launchedAt: context.now },
+		});
+	});
+
+	it("opens Plug-in Registration with no tab, because it can read a saved Environment", () => {
+		expect(areaWorkspaceLaunch({ id: "plugin-registration" }, { ...context, tabId: null, pageReady: false })).toEqual({
+			id: "plugin-registration",
+			launch: { tabId: null, environmentId: null, stepId: null, launchedAt: context.now },
+		});
+	});
+
 	it("refuses the Results Viewer,which opens from a results footer and not from navigation", () => {
 		expect(areaWorkspaceLaunch({ id: "results-viewer" }, context)).toBeNull();
 	});

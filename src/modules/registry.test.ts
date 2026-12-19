@@ -41,6 +41,7 @@ describe("the Area registry", () => {
 		// rememberArea keeps those out of lastVisitedAreaItem; this guards the other end.
 		const workspaceAreas = modules.flatMap((module) => module.areas.filter((area) => area.fit === "workspace"));
 		expect(workspaceAreas.map((area) => area.id).sort()).toEqual([
+			"plugins.registration",
 			"plugins.traces",
 			"querybuilder.builder",
 			"schema.columns",

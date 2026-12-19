@@ -13,7 +13,7 @@
 			.filter((value) => Number.isInteger(value) && value > 0)
 	);
 	// These items survive a reload of the same tab, so the Query Builder's remembered Queries can be checked.
-	const persistedKeys = { local: ["workingQuery", "queryHistory", "storedQueries"], session: [] };
+	const persistedKeys = { local: ["workingQuery", "queryHistory", "storedQueries", "registrationGrouping"], session: [] };
 	const persistedKey = (areaName, key) => `harness:${areaName}:${key}`;
 	const persist = (areaName, key, value) => {
 		if (!(persistedKeys[areaName] ?? []).includes(key)) {
@@ -670,6 +670,11 @@
 		const { id, value } = step.secureConfiguration;
 		return value === null ? { state: "unreadable", id } : { state: "readable", id, value };
 	};
+	if (new URLSearchParams(location.search).get("registration") === "empty") {
+		for (const list of [pluginPackages, pluginAssemblies, pluginTypes, pluginSteps]) {
+			list.length = 0;
+		}
+	}
 	const composeRegistration = () => ({
 		packages: pluginPackages.map((pkg) => ({
 			id: pkg.id,
@@ -811,7 +816,7 @@
 	};
 	const stepRecords = (includeHidden) => {
 		const records = pluginSteps.map(toStepRecord);
-		return includeHidden
+		return includeHidden && pluginSteps.length > 0
 			? [...records, { ...toStepRecord(pluginSteps[0]), sdkmessageprocessingstepid: guid(4099), name: "A step the platform hides" }]
 			: records;
 	};
@@ -3169,6 +3174,12 @@
 				environmentId: null,
 				launchedAt: new Date().toISOString(),
 			},
+			pluginRegistrationLaunch: {
+				tabId: 1,
+				environmentId: new URLSearchParams(location.search).get("registrationConnection") === "environment" ? "env-dev" : null,
+				stepId: null,
+				launchedAt: new Date().toISOString(),
+			},
 			queryBuilderLaunch: takeQueryBuilderLaunch() ?? {
 				tabId: 1,
 				environmentId: new URLSearchParams(location.search).get("queryConnection") === "environment" ? "env-dev" : null,
@@ -3296,6 +3307,7 @@
 				}
 				const harnessUrl = url
 					.replace("query-builder.html", "harness-query-builder.html")
+					.replace("plugin-registration.html", "harness-plugin-registration.html")
 					.replace("results-viewer.html", "harness-results.html")
 					.replace("plugin-traces.html", "harness-traces.html")
 					.replace("data-transporter.html", "harness-transporter.html");

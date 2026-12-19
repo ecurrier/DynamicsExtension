@@ -38,6 +38,8 @@ export const areaWorkspaceLaunch = (target: AreaWorkspace, context: AreaLaunchCo
 			};
 		case "query-builder":
 			return { id: "query-builder", launch: { tabId, environmentId: null, fetchXml: null, launchedAt: now } };
+		case "plugin-registration":
+			return { id: "plugin-registration", launch: { tabId, environmentId: null, stepId: null, launchedAt: now } };
 		case "results-viewer":
 			// Launched from the Retrieve Records results footer, never from navigation.
 			return null;

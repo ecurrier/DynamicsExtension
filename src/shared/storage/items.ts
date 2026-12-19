@@ -5,7 +5,9 @@ import {
 	type CodegenPreferences,
 	EMPTY_CODEGEN_PREFERENCES,
 	type ImpersonationStates,
+	type PluginRegistrationLaunch,
 	type QueryBuilderLaunch,
+	type RegistrationGrouping,
 	type ResultsShare,
 	type TemplateDefaults,
 	type SchemaToolsLaunch,
@@ -102,6 +104,11 @@ export const queryBuilderLaunchItem: StorageItem<QueryBuilderLaunch | null> = st
 	{ fallback: null }
 );
 
+export const pluginRegistrationLaunchItem: StorageItem<PluginRegistrationLaunch | null> = storage.defineItem<
+	PluginRegistrationLaunch | null,
+	Record<string, unknown>
+>("session:pluginRegistrationLaunch", { fallback: null });
+
 export const pinnedWindowsItem: StorageItem<Record<string, number>> = storage.defineItem<Record<string, number>, Record<string, unknown>>(
 	"session:pinnedWindows",
 	{ fallback: {} }
@@ -152,3 +159,8 @@ export const storedQueriesItem: StorageItem<StoredQueries> = storage.defineItem<
 	fallback: {},
 	version: 1,
 });
+
+export const registrationGroupingItem: StorageItem<RegistrationGrouping> = storage.defineItem<RegistrationGrouping, Record<string, unknown>>(
+	"local:registrationGrouping",
+	{ fallback: "assembly", version: 1 }
+);
