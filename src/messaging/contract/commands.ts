@@ -68,6 +68,9 @@ import {
 	type RolePrivilege,
 	type SavedView,
 	type SaveRecordRequest,
+	type SecureConfigurationCreate,
+	type SecureConfigurationRemoval,
+	type SecureConfigurationUpdate,
 	type SecurityRole,
 	type SecurityRoleAssignment,
 	type SessionSnapshot,
@@ -78,6 +81,7 @@ import {
 	type StepMessage,
 	type StepStateChange,
 	type StepStateResult,
+	type StepUpdate,
 	type SystemForm,
 	type SystemUser,
 	type TableMessage,
@@ -174,6 +178,11 @@ export interface CommandMap {
 	"pluginRegistration.getStep": { args: { id: string }; result: RegistrationStepDetails | null; kind: "query" };
 	"pluginRegistration.getLayers": { args: RegistrationLayersRequest; result: SolutionLayers; kind: "query" };
 	"pluginRegistration.setStepState": { args: StepStateChange; result: StepStateResult; kind: "mutation" };
+	"pluginRegistration.updateStep": { args: StepUpdate; result: void; kind: "mutation" };
+	"pluginRegistration.deleteStep": { args: { id: string }; result: void; kind: "mutation" };
+	"pluginRegistration.createSecureConfiguration": { args: SecureConfigurationCreate; result: { id: string }; kind: "mutation" };
+	"pluginRegistration.updateSecureConfiguration": { args: SecureConfigurationUpdate; result: void; kind: "mutation" };
+	"pluginRegistration.deleteSecureConfiguration": { args: SecureConfigurationRemoval; result: void; kind: "mutation" };
 	"pluginRegistration.listMessages": { args: void; result: StepMessage[]; kind: "query" };
 	"pluginRegistration.listMessagesForTable": { args: { table: string }; result: TableMessage[]; kind: "query" };
 	"pluginRegistration.listTablesForMessage": { args: { messageId: string }; result: MessageTables; kind: "query" };

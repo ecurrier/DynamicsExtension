@@ -9,10 +9,11 @@ import { registrationGroupingItem, useStorageItem, useStorageMutation } from "@/
 import { type PluginRegistrationLaunch, type RegistrationGrouping } from "@/shared/types";
 
 import { type RegistrationActions, RegistrationActionsContext } from "./actions";
-import { usePluginRegistrationGateway, useRegistration, useStepState, useTableNames } from "./hooks";
+import { usePluginRegistrationGateway, useRegistration, useStepModal, useStepState, useTableNames } from "./hooks";
 import { toGrouping } from "./lib";
 import { PluginRegistrationHeader } from "./PluginRegistrationHeader";
 import { RegistrationBody } from "./RegistrationBody";
+import { StepDialog } from "./StepDialog";
 import { createPluginRegistrationStore, PluginRegistrationStoreContext, usePluginRegistration } from "./store";
 import { connectionFor, type PluginRegistrationBootstrapStatus } from "./usePluginRegistrationBootstrap";
 
@@ -66,7 +67,8 @@ const PluginRegistrationWorkspace = ({ hosted }: PluginRegistrationWorkspaceProp
 	const stepStateRun = usePluginRegistration((state) => state.stepStateRun);
 	const closeStepStateRun = usePluginRegistration((state) => state.closeStepStateRun);
 	const { toggleStep, setGroupStepState, execute, onFinished } = useStepState(gateway);
-	const actions = useMemo<RegistrationActions>(() => ({ toggleStep, setGroupStepState }), [toggleStep, setGroupStepState]);
+	const { openStep, returnFocus, saveStep, deleteStep } = useStepModal(gateway);
+	const actions = useMemo<RegistrationActions>(() => ({ toggleStep, setGroupStepState, openStep }), [toggleStep, setGroupStepState, openStep]);
 	const environmentMissing = connection.kind === "environment" && !environmentsLoading && !byId[connection.environmentId];
 
 	const onConnectionChange = (target: ConnectionTarget) =>
@@ -112,6 +114,7 @@ const PluginRegistrationWorkspace = ({ hosted }: PluginRegistrationWorkspaceProp
 				onFinished={onFinished}
 				onClose={closeStepStateRun}
 			/>
+			<StepDialog gateway={gateway} registration={registration.data} onSave={saveStep} onDelete={deleteStep} onClosed={returnFocus} />
 		</div>
 	);
 };

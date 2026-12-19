@@ -2,10 +2,12 @@ import { createContext, useContext } from "react";
 import { createStore, type StoreApi, useStore } from "zustand";
 
 import { type ConnectionTarget } from "@/shared/connections";
-import { NO_STEP_FILTERS } from "@/shared/lib/pluginRegistration";
-import { type RegistrationGrouping, type StepFilters } from "@/shared/types";
+import { applyStepDraftChange, NO_STEP_FILTERS } from "@/shared/lib/pluginRegistration";
+import { type RegistrationGrouping, type RegistrationStep, type RegistrationStepDetails, type StepDraftChange, type StepFilters } from "@/shared/types";
 
-import { isNarrowed, isStepKey, type StepStateRun } from "./lib";
+import { isNarrowed, isStepKey, openedStepModal, type StepModal, type StepStateRun, withStepDetails } from "./lib";
+
+export type StepModalPatch = Partial<Pick<StepModal, "busy" | "failure" | "wrote" | "secureConfiguration">>;
 
 export interface PluginRegistrationState {
 	connection: ConnectionTarget;
@@ -16,6 +18,7 @@ export interface PluginRegistrationState {
 	closedWhileNarrowed: ReadonlySet<string>;
 	writingSteps: ReadonlySet<string>;
 	stepStateRun: StepStateRun | null;
+	stepModal: StepModal | null;
 	setConnection: (connection: ConnectionTarget) => void;
 	setGrouping: (grouping: RegistrationGrouping) => void;
 	setSearch: (search: string) => void;
@@ -26,6 +29,11 @@ export interface PluginRegistrationState {
 	setStepWriting: (stepId: string, writing: boolean) => void;
 	openStepStateRun: (run: StepStateRun) => void;
 	closeStepStateRun: () => void;
+	openStepModal: (step: RegistrationStep) => number;
+	closeStepModal: (visit?: number) => void;
+	changeStepDraft: (visit: number, change: StepDraftChange) => void;
+	patchStepModal: (visit: number, patch: StepModalPatch) => void;
+	loadStepDetails: (visit: number, details: RegistrationStepDetails | null) => void;
 }
 
 export interface PluginRegistrationInit {
@@ -48,8 +56,12 @@ const withKey = (keys: ReadonlySet<string>, key: string, present: boolean): Read
 	return next;
 };
 
-export const createPluginRegistrationStore = ({ connection, grouping }: PluginRegistrationInit): StoreApi<PluginRegistrationState> =>
-	createStore<PluginRegistrationState>()((set) => ({
+const inVisit = (state: PluginRegistrationState, visit: number, change: (modal: StepModal) => StepModal): Partial<PluginRegistrationState> =>
+	state.stepModal?.visit === visit ? { stepModal: change(state.stepModal) } : {};
+
+export const createPluginRegistrationStore = ({ connection, grouping }: PluginRegistrationInit): StoreApi<PluginRegistrationState> => {
+	let visits = 0;
+	return createStore<PluginRegistrationState>()((set) => ({
 		connection,
 		grouping,
 		search: "",
@@ -58,7 +70,9 @@ export const createPluginRegistrationStore = ({ connection, grouping }: PluginRe
 		closedWhileNarrowed: NOTHING,
 		writingSteps: NOTHING,
 		stepStateRun: null,
-		setConnection: (next) => set({ connection: next, expanded: NOTHING, closedWhileNarrowed: NOTHING, writingSteps: NOTHING, stepStateRun: null }),
+		stepModal: null,
+		setConnection: (next) =>
+			set({ connection: next, expanded: NOTHING, closedWhileNarrowed: NOTHING, writingSteps: NOTHING, stepStateRun: null, stepModal: null }),
 		setGrouping: (next) => set({ grouping: next }),
 		setSearch: (search) => set({ search, closedWhileNarrowed: NOTHING }),
 		setFilters: (filters) => set({ filters, closedWhileNarrowed: NOTHING }),
@@ -73,7 +87,17 @@ export const createPluginRegistrationStore = ({ connection, grouping }: PluginRe
 		setStepWriting: (stepId, writing) => set((state) => ({ writingSteps: withKey(state.writingSteps, stepId, writing) })),
 		openStepStateRun: (run) => set({ stepStateRun: run }),
 		closeStepStateRun: () => set({ stepStateRun: null }),
+		openStepModal: (step) => {
+			visits += 1;
+			set({ stepModal: openedStepModal(visits, step) });
+			return visits;
+		},
+		closeStepModal: (visit) => set((state) => (visit === undefined || state.stepModal?.visit === visit ? { stepModal: null } : {})),
+		changeStepDraft: (visit, change) => set((state) => inVisit(state, visit, (modal) => ({ ...modal, draft: applyStepDraftChange(modal.draft, change) }))),
+		patchStepModal: (visit, patch) => set((state) => inVisit(state, visit, (modal) => ({ ...modal, ...patch }))),
+		loadStepDetails: (visit, details) => set((state) => inVisit(state, visit, (modal) => withStepDetails(modal, details))),
 	}));
+};
 
 export const PluginRegistrationStoreContext = createContext<StoreApi<PluginRegistrationState> | null>(null);
 

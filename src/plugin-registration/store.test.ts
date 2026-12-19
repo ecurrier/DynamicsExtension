@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 
 import { PAGE_CONNECTION } from "@/shared/connections";
+import { stepDraftOf } from "@/shared/lib/pluginRegistration";
+import { STEP_STAGE } from "@/shared/types";
+import { registrationStep } from "@/test/registration";
 
 import { createPluginRegistrationStore } from "./store";
 
@@ -169,5 +172,67 @@ describe("the Plug-in Registration store", () => {
 		expect(store.getState()).toMatchObject({ connection: ENVIRONMENT, grouping: "message", search: "credit" });
 		expect([...store.getState().expanded]).toEqual([]);
 		expect([...store.getState().closedWhileNarrowed]).toEqual([]);
+	});
+
+	describe("the step modal", () => {
+		const step = registrationStep("s1", { name: "Contoso.Plugins.ValidateCredit: Create of account" });
+
+		it("opens on a step with a draft of it, and counts each visit", () => {
+			const store = create();
+			const first = store.getState().openStepModal(step);
+			expect(store.getState().stepModal).toMatchObject({ visit: first, stepId: "s1", original: step, draft: stepDraftOf(step), busy: null });
+			store.getState().closeStepModal();
+			expect(store.getState().stepModal).toBeNull();
+			expect(store.getState().openStepModal(step)).toBe(first + 1);
+		});
+
+		it("changes the draft with a patch or a function of the draft, and leaves the step alone", () => {
+			const store = create();
+			const visit = store.getState().openStepModal(step);
+			store.getState().changeStepDraft(visit, { stage: STEP_STAGE.PostOperation });
+			store.getState().changeStepDraft(visit, (draft) => ({ executionOrder: (draft.executionOrder ?? 0) + 1 }));
+			expect(store.getState().stepModal?.draft).toMatchObject({ stage: STEP_STAGE.PostOperation, executionOrder: 2 });
+			expect(store.getState().stepModal?.original).toBe(step);
+		});
+
+		it("ignores what arrives for a visit that is over", () => {
+			const store = create();
+			const earlier = store.getState().openStepModal(step);
+			const visit = store.getState().openStepModal(registrationStep("s2"));
+			store.getState().changeStepDraft(earlier, { stage: STEP_STAGE.PostOperation });
+			store.getState().patchStepModal(earlier, { busy: "saving" });
+			store.getState().loadStepDetails(earlier, null);
+			store.getState().closeStepModal(earlier);
+			expect(store.getState().stepModal).toMatchObject({ visit, stepId: "s2", busy: null, missing: false });
+			expect(store.getState().stepModal?.draft.stage).toBe(STEP_STAGE.PreOperation);
+		});
+
+		it("takes the step as it was read and marks one that is gone", () => {
+			const store = create();
+			const visit = store.getState().openStepModal(step);
+			store.getState().loadStepDetails(visit, { ...step, executionOrder: 3, secureConfiguration: { state: "unreadable", id: "c1" } });
+			expect(store.getState().stepModal).toMatchObject({ secureConfiguration: { state: "unreadable", id: "c1" }, missing: false });
+			expect(store.getState().stepModal?.draft.executionOrder).toBe(3);
+			store.getState().loadStepDetails(visit, null);
+			expect(store.getState().stepModal?.missing).toBe(true);
+		});
+
+		it("holds what a save is doing and how it failed", () => {
+			const store = create();
+			const visit = store.getState().openStepModal(step);
+			const failure = { title: "The save failed", summary: "Nothing was saved.", message: "No.", inMoreOptions: false };
+			store.getState().patchStepModal(visit, { busy: "saving" });
+			expect(store.getState().stepModal?.busy).toBe("saving");
+			store.getState().patchStepModal(visit, { busy: null, failure, wrote: true });
+			expect(store.getState().stepModal).toMatchObject({ busy: null, failure, wrote: true });
+		});
+
+		it("closes without saving on another Connection", () => {
+			const store = create();
+			const visit = store.getState().openStepModal(step);
+			store.getState().changeStepDraft(visit, { stage: STEP_STAGE.PostOperation });
+			store.getState().setConnection(ENVIRONMENT);
+			expect(store.getState().stepModal).toBeNull();
+		});
 	});
 });

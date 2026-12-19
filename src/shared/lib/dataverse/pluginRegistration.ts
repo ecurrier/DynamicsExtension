@@ -11,16 +11,21 @@ import {
 	type RegistrationPluginType,
 	type RegistrationStep,
 	type RegistrationStepDetails,
+	type SecureConfigurationCreate,
+	type SecureConfigurationRemoval,
+	type SecureConfigurationUpdate,
 	type SolutionLayers,
+	type StepChanges,
 	type StepMessage,
 	type StepSecureConfiguration,
 	type StepStateChange,
 	type StepStateFailure,
 	type StepStateResult,
+	type StepUpdate,
 	type TableMessage,
 } from "@/shared/types";
 
-import { isAccessDeniedError, isNotFoundError } from "./errors";
+import { DataverseOperationError, isAccessDeniedError, isNotFoundError } from "./errors";
 import { requireGuid, requireLogicalName } from "./guards";
 import { type DataverseHttp } from "./http";
 import { getAllPages } from "./paging";
@@ -75,6 +80,11 @@ const IMAGES_PATH = `sdkmessageprocessingstepimages?$select=${IMAGE_SELECT}`;
 const STEP_ENABLED = { statecode: 0, statuscode: 1 };
 const STEP_DISABLED = { statecode: 1, statuscode: 2 };
 const STATE_CONCURRENCY = 4;
+
+const SECURE_CONFIGURATIONS = "sdkmessageprocessingstepsecureconfigs";
+const SECURE_CONFIGURATION_BIND = "sdkmessageprocessingstepsecureconfigid@odata.bind";
+const SECURE_CONFIGURATION_LOOKUP = "_sdkmessageprocessingstepsecureconfigid_value";
+const RETURN_REPRESENTATION = { Prefer: "return=representation" };
 
 const EXCLUDED_MESSAGES = ["SetStateDynamicEntity", "RemoveRelated", "SetRelated", "Execute"];
 const ELIGIBLE_FILTER = "iscustomprocessingstepallowed eq true and isvisible eq true";
@@ -151,7 +161,12 @@ interface ImageRecord {
 }
 
 interface SecureConfigurationRecord {
+	sdkmessageprocessingstepsecureconfigid?: string | null;
 	secureconfig?: string | null;
+}
+
+interface SecuredStepRecord {
+	_sdkmessageprocessingstepsecureconfigid_value?: string | null;
 }
 
 interface MessageRecord {
@@ -329,6 +344,67 @@ const readSecureConfiguration = async (http: DataverseHttp, id: string | null): 
 	}
 };
 
+const bound = (entitySet: string, id: string, label: string): string => `/${entitySet}(${requireGuid(id, label)})`;
+
+const boundOrNull = (entitySet: string, id: string | null, label: string): string | null => (id === null ? null : bound(entitySet, id, label));
+
+const requireWholeNumber = (value: number, label: string): number => {
+	if (!Number.isInteger(value)) {
+		throw new DataverseOperationError("InvalidArgument", `${label} is not a whole number`);
+	}
+	return value;
+};
+
+const requireColumns = (columns: readonly string[]): string | null => {
+	const names = columns.map((column) => requireLogicalName(column, "Filtering Column"));
+	return names.length > 0 ? names.join(",") : null;
+};
+
+const toStepPayload = (changes: StepChanges): Record<string, unknown> => {
+	const payload: Record<string, unknown> = {};
+	if (changes.name !== undefined) {
+		payload.name = changes.name;
+	}
+	if (changes.pluginTypeId !== undefined) {
+		const pluginType = bound("plugintypes", changes.pluginTypeId, "Plug-in Type");
+		payload["eventhandler_plugintype@odata.bind"] = pluginType;
+		payload["plugintypeid@odata.bind"] = pluginType;
+	}
+	if (changes.messageId !== undefined) {
+		payload["sdkmessageid@odata.bind"] = bound("sdkmessages", changes.messageId, "Message");
+	}
+	if (changes.filterId !== undefined) {
+		payload["sdkmessagefilterid@odata.bind"] = boundOrNull("sdkmessagefilters", changes.filterId, "Message filter");
+	}
+	if (changes.stage !== undefined) {
+		payload.stage = requireWholeNumber(changes.stage, "Stage");
+	}
+	if (changes.mode !== undefined) {
+		payload.mode = requireWholeNumber(changes.mode, "Execution mode");
+	}
+	if (changes.executionOrder !== undefined) {
+		payload.rank = requireWholeNumber(changes.executionOrder, "Execution order");
+	}
+	if (changes.filteringColumns !== undefined) {
+		payload.filteringattributes = requireColumns(changes.filteringColumns);
+	}
+	if (changes.description !== undefined) {
+		payload.description = changes.description;
+	}
+	if (changes.runAsUserId !== undefined) {
+		payload["impersonatinguserid@odata.bind"] = boundOrNull("systemusers", changes.runAsUserId, "User");
+	}
+	if (changes.asyncAutoDelete !== undefined) {
+		payload.asyncautodelete = changes.asyncAutoDelete;
+	}
+	if (changes.unsecureConfiguration !== undefined) {
+		payload.configuration = changes.unsecureConfiguration;
+	}
+	return payload;
+};
+
+const deleteQuietly = (http: DataverseHttp, path: string): Promise<void> => http.delete(path).catch(() => undefined);
+
 const byName = <T extends { name: string }>(left: T, right: T): number => left.name.localeCompare(right.name, undefined, { sensitivity: "base" });
 
 const readCustomApis = async (http: DataverseHttp): Promise<CustomApiRecord[]> => {
@@ -406,6 +482,11 @@ export interface PluginRegistrationOperations {
 	getStep: (request: { id: string }) => Promise<RegistrationStepDetails | null>;
 	getLayers: (request: RegistrationLayersRequest) => Promise<SolutionLayers>;
 	setStepState: (change: StepStateChange) => Promise<StepStateResult>;
+	updateStep: (update: StepUpdate) => Promise<void>;
+	deleteStep: (request: { id: string }) => Promise<void>;
+	createSecureConfiguration: (request: SecureConfigurationCreate) => Promise<{ id: string }>;
+	updateSecureConfiguration: (request: SecureConfigurationUpdate) => Promise<void>;
+	deleteSecureConfiguration: (request: SecureConfigurationRemoval) => Promise<void>;
 	listMessages: () => Promise<StepMessage[]>;
 	listMessagesForTable: (request: { table: string }) => Promise<TableMessage[]>;
 	listTablesForMessage: (request: { messageId: string }) => Promise<MessageTables>;
@@ -461,6 +542,51 @@ export const pluginRegistrationOperations = (http: DataverseHttp): PluginRegistr
 			});
 		}
 		return { updated: stepIds.length - failed.length, failed };
+	},
+	updateStep: async ({ id, changes }) => {
+		const stepId = requireGuid(id, "Step");
+		const payload = toStepPayload(changes);
+		if (Object.keys(payload).length > 0) {
+			await http.patch(`sdkmessageprocessingsteps(${stepId})`, payload);
+		}
+	},
+	deleteStep: async ({ id }) => {
+		const stepId = requireGuid(id, "Step");
+		const secured = await http.get<SecuredStepRecord | undefined>(`sdkmessageprocessingsteps(${stepId})?$select=${SECURE_CONFIGURATION_LOOKUP}`);
+		const secureConfigurationId = guidOrNull(secured?.[SECURE_CONFIGURATION_LOOKUP]);
+		await http.delete(`sdkmessageprocessingsteps(${stepId})`);
+		if (secureConfigurationId) {
+			await deleteQuietly(http, `${SECURE_CONFIGURATIONS}(${secureConfigurationId})`);
+		}
+	},
+	createSecureConfiguration: async ({ stepId, value }) => {
+		const step = requireGuid(stepId, "Step");
+		const created = await http.request<SecureConfigurationRecord | undefined>(
+			"POST",
+			SECURE_CONFIGURATIONS,
+			{ secureconfig: value },
+			RETURN_REPRESENTATION
+		);
+		const id = guidOrNull(created?.sdkmessageprocessingstepsecureconfigid);
+		if (!id) {
+			throw new Error("The platform did not return the new secure configuration");
+		}
+		try {
+			await http.patch(`sdkmessageprocessingsteps(${step})`, { [SECURE_CONFIGURATION_BIND]: `/${SECURE_CONFIGURATIONS}(${id})` });
+		} catch (error) {
+			await deleteQuietly(http, `${SECURE_CONFIGURATIONS}(${id})`);
+			throw error;
+		}
+		return { id };
+	},
+	updateSecureConfiguration: async ({ id, value }) => {
+		await http.patch(`${SECURE_CONFIGURATIONS}(${requireGuid(id, "Secure configuration")})`, { secureconfig: value });
+	},
+	deleteSecureConfiguration: async ({ stepId, id }) => {
+		const step = requireGuid(stepId, "Step");
+		const secureConfigurationId = requireGuid(id, "Secure configuration");
+		await http.patch(`sdkmessageprocessingsteps(${step})`, { [SECURE_CONFIGURATION_BIND]: null });
+		await http.delete(`${SECURE_CONFIGURATIONS}(${secureConfigurationId})`);
 	},
 	listMessages: async () => {
 		const [messages, customApis] = await Promise.all([getAllPages<MessageRecord>(http, MESSAGES_PATH), readCustomApis(http)]);

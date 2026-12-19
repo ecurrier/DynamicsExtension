@@ -34,6 +34,7 @@ const environment: Environment = {
 };
 
 const STEP = "11111111-1111-4111-8111-111111111111";
+const SECURE = "22222222-2222-4222-8222-222222222222";
 const LAYERS = { id: STEP, componentName: REGISTRATION_COMPONENT_NAMES.step };
 
 describe("pluginRegistrationGateway", () => {
@@ -85,5 +86,44 @@ describe("pluginRegistrationGateway", () => {
 		await expect(gateway.ops.listMessagesForTable({ table: "account" })).resolves.toEqual([]);
 		await expect(gateway.ops.listTablesForMessage({ messageId: STEP })).resolves.toEqual({ tables: [], allowsNoTable: true, noTableFilterId: null });
 		expect(calls.map((call) => call.path.split("?")[0])).toEqual(["sdkmessages", "customapis", "sdkmessagefilters", "sdkmessagefilters"]);
+	});
+
+	it("sends the writes of a step and its secure configuration to the page", async () => {
+		mocks.invoke.mockClear();
+		const gateway = createGateway(pluginRegistrationGateway, { kind: "page", tabId: 4, ready: true });
+		const update = { id: STEP, changes: { stage: 40 } };
+		await gateway.ops.updateStep(update);
+		await gateway.ops.deleteStep({ id: STEP });
+		await gateway.ops.createSecureConfiguration({ stepId: STEP, value: "secret" });
+		await gateway.ops.updateSecureConfiguration({ id: SECURE, value: "secret" });
+		await gateway.ops.deleteSecureConfiguration({ stepId: STEP, id: SECURE });
+		expect(mocks.invoke.mock.calls).toEqual([
+			[4, "pluginRegistration.updateStep", update, { timeoutMs: undefined }],
+			[4, "pluginRegistration.deleteStep", { id: STEP }, { timeoutMs: undefined }],
+			[4, "pluginRegistration.createSecureConfiguration", { stepId: STEP, value: "secret" }, { timeoutMs: undefined }],
+			[4, "pluginRegistration.updateSecureConfiguration", { id: SECURE, value: "secret" }, { timeoutMs: undefined }],
+			[4, "pluginRegistration.deleteSecureConfiguration", { stepId: STEP, id: SECURE }, { timeoutMs: undefined }],
+		]);
+	});
+
+	it("writes a step and its secure configuration over the Environment's own http", async () => {
+		const { http, calls } = createFakeHttp({ "POST sdkmessageprocessingstepsecureconfigs": { sdkmessageprocessingstepsecureconfigid: SECURE } });
+		fake.http = http;
+		const gateway = createGateway(pluginRegistrationGateway, { kind: "environment", environment });
+		await gateway.ops.updateStep({ id: STEP, changes: { stage: 40 } });
+		await expect(gateway.ops.createSecureConfiguration({ stepId: STEP, value: "secret" })).resolves.toEqual({ id: SECURE });
+		await gateway.ops.updateSecureConfiguration({ id: SECURE, value: "new" });
+		await gateway.ops.deleteSecureConfiguration({ stepId: STEP, id: SECURE });
+		await gateway.ops.deleteStep({ id: STEP });
+		expect(calls.map((call) => `${call.method} ${call.path.split("?")[0]}`)).toEqual([
+			`PATCH sdkmessageprocessingsteps(${STEP})`,
+			"POST sdkmessageprocessingstepsecureconfigs",
+			`PATCH sdkmessageprocessingsteps(${STEP})`,
+			`PATCH sdkmessageprocessingstepsecureconfigs(${SECURE})`,
+			`PATCH sdkmessageprocessingsteps(${STEP})`,
+			`DELETE sdkmessageprocessingstepsecureconfigs(${SECURE})`,
+			`GET sdkmessageprocessingsteps(${STEP})`,
+			`DELETE sdkmessageprocessingsteps(${STEP})`,
+		]);
 	});
 });

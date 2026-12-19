@@ -10,6 +10,7 @@ export interface GroupStepStateRequest {
 export interface RegistrationActions {
 	toggleStep: (step: RegistrationStep) => void;
 	setGroupStepState: (request: GroupStepStateRequest) => void;
+	openStep: (stepId: string) => void;
 }
 
 export const RegistrationActionsContext = createContext<RegistrationActions | null>(null);

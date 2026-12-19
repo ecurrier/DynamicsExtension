@@ -177,3 +177,74 @@ export interface StepFilters {
 	onlyDisabled: boolean;
 	onlyWithWarning: boolean;
 }
+
+export type SecureConfigurationDraft = { kind: "unchanged" } | { kind: "replace"; value: string } | { kind: "clear" };
+
+export interface StepDraft {
+	pluginTypeId: string;
+	pluginTypeName: string;
+	message: string;
+	messageId: string | null;
+	table: string | null;
+	stage: number;
+	mode: number;
+	executionOrder: number | null;
+	filteringColumns: string[];
+	images: RegistrationImage[];
+	name: string;
+	runAsUser: RegistrationUser | null;
+	description: string;
+	asyncAutoDelete: boolean;
+	unsecureConfiguration: string;
+	secureConfiguration: SecureConfigurationDraft;
+}
+
+export type StepDraftChange = Partial<StepDraft> | ((draft: StepDraft) => Partial<StepDraft>);
+
+export interface StepChanges {
+	name?: string;
+	pluginTypeId?: string;
+	messageId?: string;
+	filterId?: string | null;
+	stage?: number;
+	mode?: number;
+	executionOrder?: number;
+	filteringColumns?: string[];
+	description?: string | null;
+	runAsUserId?: string | null;
+	asyncAutoDelete?: boolean;
+	unsecureConfiguration?: string | null;
+}
+
+export interface StepUpdate {
+	id: string;
+	changes: StepChanges;
+}
+
+export interface SecureConfigurationCreate {
+	stepId: string;
+	value: string;
+}
+
+export interface SecureConfigurationUpdate {
+	id: string;
+	value: string;
+}
+
+export interface SecureConfigurationRemoval {
+	stepId: string;
+	id: string;
+}
+
+export type StepSaveWrite =
+	| ({ kind: "updateStep" } & StepUpdate)
+	| ({ kind: "createSecureConfiguration" } & SecureConfigurationCreate)
+	| ({ kind: "updateSecureConfiguration" } & SecureConfigurationUpdate)
+	| ({ kind: "deleteSecureConfiguration" } & SecureConfigurationRemoval);
+
+export interface StepSaveOutcome {
+	saved: StepSaveWrite[];
+	failed: StepSaveWrite | null;
+	message: string | null;
+	notRun: StepSaveWrite[];
+}

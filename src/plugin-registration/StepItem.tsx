@@ -7,7 +7,18 @@ import { type RegistrationGrouping, type RegistrationStep, type StepWarning } fr
 
 import { useRegistrationActions } from "./actions";
 import { ImageItem } from "./ImageItem";
-import { showsExecutionOrder, stepCaption, stepIsExpandable, stepKey, stepLabel, stepSwitchLabel, stepTitle, stepWarningTexts } from "./lib";
+import {
+	showsExecutionOrder,
+	STEP_ROW_ATTRIBUTE,
+	stepCaption,
+	stepIsExpandable,
+	stepKey,
+	stepLabel,
+	stepSwitchLabel,
+	stepTitle,
+	stepWarningTexts,
+} from "./lib";
+import { onRowEnter } from "./rowKeys";
 import { useRowStyles } from "./rowStyles";
 import { usePluginRegistration } from "./store";
 
@@ -19,11 +30,18 @@ interface StepItemProps {
 
 export const StepItem = memo(({ step, grouping, warnings }: StepItemProps) => {
 	const styles = useRowStyles();
-	const { toggleStep } = useRegistrationActions();
+	const { toggleStep, openStep } = useRegistrationActions();
+	const rowAttributes = { [STEP_ROW_ATTRIBUTE]: step.id };
 	const writing = usePluginRegistration((state) => state.writingSteps.has(step.id));
 	const expandable = stepIsExpandable(step);
 	return (
-		<TreeItem itemType={expandable ? "branch" : "leaf"} value={stepKey(step.id)} aria-label={stepLabel(step, grouping, warnings)} className={styles.inert}>
+		<TreeItem
+			itemType={expandable ? "branch" : "leaf"}
+			value={stepKey(step.id)}
+			aria-label={stepLabel(step, grouping, warnings)}
+			onClick={() => openStep(step.id)}
+			onKeyDown={onRowEnter(() => openStep(step.id))}
+			{...rowAttributes}>
 			<TreeItemLayout
 				className={mergeClasses(styles.row, styles.stepRow)}
 				main={{ className: styles.main }}
@@ -68,7 +86,7 @@ export const StepItem = memo(({ step, grouping, warnings }: StepItemProps) => {
 			{expandable ? (
 				<Tree>
 					{step.images.map((image) => (
-						<ImageItem key={image.id} image={image} />
+						<ImageItem key={image.id} image={image} stepId={step.id} />
 					))}
 				</Tree>
 			) : null}

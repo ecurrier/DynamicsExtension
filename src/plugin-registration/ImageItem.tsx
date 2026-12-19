@@ -3,18 +3,27 @@ import { Image16Regular } from "@fluentui/react-icons";
 
 import { type RegistrationImage } from "@/shared/types";
 
+import { useRegistrationActions } from "./actions";
 import { imageCaption, imageKey, imageLabel } from "./lib";
+import { onRowEnter } from "./rowKeys";
 import { useRowStyles } from "./rowStyles";
 
 interface ImageItemProps {
 	image: RegistrationImage;
+	stepId: string;
 }
 
-export const ImageItem = ({ image }: ImageItemProps) => {
+export const ImageItem = ({ image, stepId }: ImageItemProps) => {
 	const styles = useRowStyles();
+	const { openStep } = useRegistrationActions();
 	const caption = imageCaption(image);
 	return (
-		<TreeItem itemType="leaf" value={imageKey(image.id)} aria-label={imageLabel(image)} className={styles.inert}>
+		<TreeItem
+			itemType="leaf"
+			value={imageKey(image.id)}
+			aria-label={imageLabel(image)}
+			onClick={() => openStep(stepId)}
+			onKeyDown={onRowEnter(() => openStep(stepId))}>
 			<TreeItemLayout
 				className={mergeClasses(styles.row, styles.imageRow)}
 				main={{ className: styles.main }}

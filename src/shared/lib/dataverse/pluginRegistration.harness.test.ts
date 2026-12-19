@@ -289,3 +289,191 @@ describe("the harness messages, filters and Tables behind the step pickers", () 
 		}
 	});
 });
+
+describe("the harness stubs and routes for saving and deleting a step", () => {
+	const ORIGIN = "https://contoso-dev.crm.dynamics.com";
+	const STEP = "00000000-0000-4000-8000-000000004002";
+	const OTHER_STEP = "00000000-0000-4000-8000-000000004003";
+	const READABLE_STEP = "00000000-0000-4000-8000-000000004005";
+	const UNREADABLE_STEP = "00000000-0000-4000-8000-000000004004";
+	const READABLE_SECURE = "00000000-0000-4000-8000-000000004600";
+	const UNREADABLE_SECURE = "00000000-0000-4000-8000-000000004601";
+	const AUDIT_WRITER = "00000000-0000-4000-8000-000000004206";
+	const USER = "00000000-0000-4000-8000-000000000301";
+	const MISSING_STEP = "00000000-0000-4000-8000-000000004999";
+
+	const pair = (search = "") => {
+		const stubs = loadHarnessShim({ search });
+		const routes = loadHarnessShim({ search });
+		const bodies: string[] = [];
+		const recordingFetch: typeof fetch = (input, init) => {
+			if (init?.method === "PATCH" && String(input).includes("/sdkmessageprocessingsteps(")) {
+				bodies.push(typeof init.body === "string" ? init.body : "");
+			}
+			return routes.fetch(input, init);
+		};
+		const overRoutes = pluginRegistrationOperations(createDataverseHttp({ origin: ORIGIN, fetchImpl: recordingFetch }));
+		const stubbedBodies = () =>
+			stubs.logs.filter((line) => line.startsWith("[harness] PATCH sdkmessageprocessingsteps(")).map((line) => line.slice(line.indexOf("{")));
+		const sameStep = async (id: string) => {
+			const [stubbed, fetched] = await Promise.all([stubs.invoke("pluginRegistration.getStep", { id }), overRoutes.getStep({ id })]);
+			expect(fetched).toEqual(stubbed);
+			return fetched;
+		};
+		const sameRegistration = async () => {
+			const [stubbed, fetched] = await Promise.all([stubs.invoke("pluginRegistration.getRegistration", undefined), overRoutes.getRegistration()]);
+			expect(fetched).toEqual(stubbed);
+			return fetched;
+		};
+		return { stubs, overRoutes, bodies, stubbedBodies, sameStep, sameRegistration };
+	};
+
+	const idsOf = async (overRoutes: ReturnType<typeof pluginRegistrationOperations>) => {
+		const messages = await overRoutes.listMessages();
+		const create = messages.find((message) => message.name === "Create")?.id ?? "";
+		const publishAll = messages.find((message) => message.name === "PublishAll")?.id ?? "";
+		const createTables = await overRoutes.listTablesForMessage({ messageId: create });
+		const publishAllTables = await overRoutes.listTablesForMessage({ messageId: publishAll });
+		return {
+			create,
+			publishAll,
+			createOfContact: createTables.tables.find((entry) => entry.table === "contact")?.filterId ?? "",
+			publishAllFilter: publishAllTables.noTableFilterId,
+		};
+	};
+
+	it("changes the columns of a step the same way, with the same PATCH body", async () => {
+		const { stubs, overRoutes, bodies, stubbedBodies, sameStep } = pair();
+		const changes = {
+			name: "Check the credit limit",
+			stage: 40,
+			mode: 1,
+			executionOrder: 4,
+			filteringColumns: ["name"],
+			description: null,
+			asyncAutoDelete: true,
+			unsecureConfiguration: '{"limit":10}',
+			runAsUserId: USER,
+			pluginTypeId: AUDIT_WRITER,
+		};
+		await stubs.invoke("pluginRegistration.updateStep", { id: STEP, changes });
+		await overRoutes.updateStep({ id: STEP, changes });
+		expect(bodies).toEqual(stubbedBodies());
+		expect(await sameStep(STEP)).toMatchObject({
+			name: "Check the credit limit",
+			stage: 40,
+			mode: 1,
+			executionOrder: 4,
+			filteringColumns: ["name"],
+			description: null,
+			asyncAutoDelete: true,
+			unsecureConfiguration: '{"limit":10}',
+			runAsUser: { id: USER, name: "Remote Jane" },
+			pluginTypeId: AUDIT_WRITER,
+			pluginTypeName: "Contoso.Plugins.AuditWriter",
+		});
+	});
+
+	it("moves a step to another message and Table, to no Table, and back to Calling User", async () => {
+		const { stubs, overRoutes, bodies, stubbedBodies, sameStep } = pair();
+		const ids = await idsOf(overRoutes);
+		const first = { messageId: ids.create, filterId: ids.createOfContact, filteringColumns: [], runAsUserId: USER };
+		const second = { messageId: ids.publishAll, filterId: ids.publishAllFilter, runAsUserId: null };
+		for (const changes of [first, second]) {
+			await stubs.invoke("pluginRegistration.updateStep", { id: STEP, changes });
+			await overRoutes.updateStep({ id: STEP, changes });
+			const expected = changes === first ? { message: "Create", table: "contact" } : { message: "PublishAll", table: null, runAsUser: null };
+			expect(await sameStep(STEP)).toMatchObject(expected);
+		}
+		expect(bodies).toEqual(stubbedBodies());
+		expect(await sameStep(OTHER_STEP)).toMatchObject({ message: "Create", table: "account" });
+	});
+
+	it("refuses to save the step named by the parameter, and no other", async () => {
+		const { stubs, overRoutes, sameStep } = pair("?registrationFailSave=4002");
+		const update = { id: STEP, changes: { stage: 40 } };
+		await expect(stubs.invoke("pluginRegistration.updateStep", update)).rejects.toThrow("cannot be changed by this user");
+		await expect(overRoutes.updateStep(update)).rejects.toThrow("cannot be changed by this user");
+		expect(await sameStep(STEP)).toMatchObject({ stage: 20 });
+		await stubs.invoke("pluginRegistration.updateStep", { ...update, id: OTHER_STEP });
+		await overRoutes.updateStep({ ...update, id: OTHER_STEP });
+		expect(await sameStep(OTHER_STEP)).toMatchObject({ stage: 40 });
+		await expect(stubs.invoke("pluginRegistration.updateStep", { ...update, id: MISSING_STEP })).rejects.toThrow("Does Not Exist");
+		await expect(overRoutes.updateStep({ ...update, id: MISSING_STEP })).rejects.toThrow("Does Not Exist");
+	});
+
+	it("still enables and disables a step that cannot be saved", async () => {
+		const { stubs, overRoutes, sameStep } = pair("?registrationFailSave=4002");
+		await stubs.invoke("pluginRegistration.setStepState", { ids: [STEP], enabled: false });
+		await overRoutes.setStepState({ ids: [STEP], enabled: false });
+		expect(await sameStep(STEP)).toMatchObject({ enabled: false });
+	});
+
+	it("marks a managed step as having an Active layer once it is changed", async () => {
+		const { stubs, overRoutes } = pair();
+		const managed = "00000000-0000-4000-8000-000000004011";
+		const layers = { id: managed, componentName: REGISTRATION_COMPONENT_NAMES.step };
+		await stubs.invoke("pluginRegistration.updateStep", { id: managed, changes: { executionOrder: 2 } });
+		await overRoutes.updateStep({ id: managed, changes: { executionOrder: 2 } });
+		const [stubbed, fetched] = await Promise.all([stubs.invoke("pluginRegistration.getLayers", layers), overRoutes.getLayers(layers)]);
+		expect(fetched).toEqual(stubbed);
+		expect(fetched.hasUnmanagedLayer).toBe(true);
+	});
+
+	it("creates, replaces and removes a secure configuration the same way", async () => {
+		const { stubs, overRoutes, sameStep } = pair();
+		const [stubbedNew, fetchedNew] = await Promise.all([
+			stubs.invoke("pluginRegistration.createSecureConfiguration", { stepId: STEP, value: "first" }),
+			overRoutes.createSecureConfiguration({ stepId: STEP, value: "first" }),
+		]);
+		expect(fetchedNew).toEqual(stubbedNew);
+		expect((await sameStep(STEP))?.secureConfiguration).toEqual({ state: "readable", id: fetchedNew.id, value: "first" });
+
+		await stubs.invoke("pluginRegistration.updateSecureConfiguration", { id: READABLE_SECURE, value: "second" });
+		await overRoutes.updateSecureConfiguration({ id: READABLE_SECURE, value: "second" });
+		expect((await sameStep(READABLE_STEP))?.secureConfiguration).toEqual({ state: "readable", id: READABLE_SECURE, value: "second" });
+
+		await stubs.invoke("pluginRegistration.updateSecureConfiguration", { id: UNREADABLE_SECURE, value: "replaced" });
+		await overRoutes.updateSecureConfiguration({ id: UNREADABLE_SECURE, value: "replaced" });
+		expect((await sameStep(UNREADABLE_STEP))?.secureConfiguration).toEqual({ state: "unreadable", id: UNREADABLE_SECURE });
+
+		await stubs.invoke("pluginRegistration.deleteSecureConfiguration", { stepId: UNREADABLE_STEP, id: UNREADABLE_SECURE });
+		await overRoutes.deleteSecureConfiguration({ stepId: UNREADABLE_STEP, id: UNREADABLE_SECURE });
+		expect(await sameStep(UNREADABLE_STEP)).toMatchObject({ hasSecureConfiguration: false, secureConfiguration: { state: "none" } });
+		await expect(overRoutes.deleteSecureConfiguration({ stepId: UNREADABLE_STEP, id: UNREADABLE_SECURE })).rejects.toThrow("Does Not Exist");
+	});
+
+	it("refuses every write of the secure configuration of the step named by the parameter", async () => {
+		const { stubs, overRoutes, sameStep } = pair("?registrationFailSecureConfiguration=4002,4005");
+		const create = { stepId: STEP, value: "first" };
+		const update = { id: READABLE_SECURE, value: "second" };
+		const remove = { stepId: READABLE_STEP, id: READABLE_SECURE };
+		await expect(stubs.invoke("pluginRegistration.createSecureConfiguration", create)).rejects.toThrow("prvWriteSdkMessageProcessingStepSecureConfig");
+		await expect(overRoutes.createSecureConfiguration(create)).rejects.toThrow("prvWriteSdkMessageProcessingStepSecureConfig");
+		await expect(stubs.invoke("pluginRegistration.updateSecureConfiguration", update)).rejects.toThrow("prvWriteSdkMessageProcessingStepSecureConfig");
+		await expect(overRoutes.updateSecureConfiguration(update)).rejects.toThrow("prvWriteSdkMessageProcessingStepSecureConfig");
+		await expect(stubs.invoke("pluginRegistration.deleteSecureConfiguration", remove)).rejects.toThrow("prvWriteSdkMessageProcessingStepSecureConfig");
+		await expect(overRoutes.deleteSecureConfiguration(remove)).rejects.toThrow("prvWriteSdkMessageProcessingStepSecureConfig");
+		expect(await sameStep(STEP)).toMatchObject({ hasSecureConfiguration: false });
+		expect((await sameStep(READABLE_STEP))?.secureConfiguration).toEqual({ state: "readable", id: READABLE_SECURE, value: '{"erpKey":"harness-only"}' });
+		await stubs.invoke("pluginRegistration.updateStep", { id: STEP, changes: { stage: 40 } });
+		await overRoutes.updateStep({ id: STEP, changes: { stage: 40 } });
+		expect(await sameStep(STEP)).toMatchObject({ stage: 40 });
+	});
+
+	it("deletes a step and its secure configuration the same way, and refuses the step named by the parameter", async () => {
+		const { stubs, overRoutes, sameRegistration } = pair("?registrationFailDelete=4003");
+		await stubs.invoke("pluginRegistration.deleteStep", { id: READABLE_STEP });
+		await overRoutes.deleteStep({ id: READABLE_STEP });
+		await expect(stubs.invoke("pluginRegistration.deleteStep", { id: OTHER_STEP })).rejects.toThrow("cannot be deleted");
+		await expect(overRoutes.deleteStep({ id: OTHER_STEP })).rejects.toThrow("cannot be deleted");
+		const { steps } = await sameRegistration();
+		expect(steps).toHaveLength(13);
+		expect(steps.map((step) => step.id)).not.toContain(READABLE_STEP);
+		expect(steps.map((step) => step.id)).toContain(OTHER_STEP);
+		await expect(overRoutes.updateSecureConfiguration({ id: READABLE_SECURE, value: "gone" })).rejects.toThrow("Does Not Exist");
+		await expect(stubs.invoke("pluginRegistration.updateSecureConfiguration", { id: READABLE_SECURE, value: "gone" })).rejects.toThrow("Does Not Exist");
+		await expect(overRoutes.deleteStep({ id: MISSING_STEP })).rejects.toThrow();
+		await expect(stubs.invoke("pluginRegistration.deleteStep", { id: MISSING_STEP })).rejects.toThrow("Does Not Exist");
+	});
+});

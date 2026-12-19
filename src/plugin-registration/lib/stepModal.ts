@@ -1,0 +1,140 @@
+import { rebaseStepDraft, stepDraftOf, stepSaveSummary } from "@/shared/lib/pluginRegistration";
+import {
+	type Registration,
+	type RegistrationStep,
+	type RegistrationStepDetails,
+	type SolutionLayers,
+	type StepDraft,
+	type StepSaveOutcome,
+	type StepSecureConfiguration,
+} from "@/shared/types";
+
+import { shortTypeName, stepTrigger } from "./captions";
+import { type LoadedSecureConfiguration } from "./stepForm";
+
+export interface StepModalFailure {
+	title: string;
+	summary: string | null;
+	message: string;
+	inMoreOptions: boolean;
+}
+
+export interface StepModal {
+	visit: number;
+	stepId: string;
+	original: RegistrationStep;
+	secureConfiguration: LoadedSecureConfiguration;
+	draft: StepDraft;
+	busy: "saving" | "deleting" | null;
+	failure: StepModalFailure | null;
+	wrote: boolean;
+	missing: boolean;
+}
+
+export interface StepNotice {
+	title: string;
+	text: string;
+}
+
+export interface StepDeleteConfirmation {
+	title: string;
+	effect: string;
+	images: string;
+	confirmLabel: string;
+}
+
+export const openedStepModal = (visit: number, step: RegistrationStep): StepModal => ({
+	visit,
+	stepId: step.id,
+	original: step,
+	secureConfiguration: { state: "loading" },
+	draft: stepDraftOf(step),
+	busy: null,
+	failure: null,
+	wrote: false,
+	missing: false,
+});
+
+export const stepOf = ({ secureConfiguration: _secureConfiguration, ...step }: RegistrationStepDetails): RegistrationStep => step;
+
+export const withStepDetails = (modal: StepModal, details: RegistrationStepDetails | null): StepModal => {
+	if (!details) {
+		return { ...modal, missing: true, secureConfiguration: { state: "none" } };
+	}
+	const original = stepOf(details);
+	return {
+		...modal,
+		missing: false,
+		original,
+		secureConfiguration: details.secureConfiguration,
+		draft: rebaseStepDraft({ draft: modal.draft, before: modal.original, after: original }),
+	};
+};
+
+export const loadedSecureConfiguration = (loaded: LoadedSecureConfiguration): StepSecureConfiguration | null =>
+	loaded.state === "loading" || loaded.state === "failed" ? null : loaded;
+
+export const withStep = (registration: Registration, step: RegistrationStep): Registration => ({
+	...registration,
+	steps: registration.steps.map((candidate) => (candidate.id === step.id ? step : candidate)),
+});
+
+export const withoutStep = (registration: Registration, stepId: string): Registration =>
+	registration.steps.some((step) => step.id === stepId) ? { ...registration, steps: registration.steps.filter((step) => step.id !== stepId) } : registration;
+
+export const stepModalTitle = (step: Pick<RegistrationStep, "message" | "table">): string => stepTrigger(step);
+
+export const stepModalSubtitle = (step: Pick<RegistrationStep, "pluginTypeName">): string => shortTypeName(step.pluginTypeName);
+
+export const STEP_MISSING: StepNotice = {
+	title: "This step is not in the Environment",
+	text: "Another user deleted it, or it is not a Plug-in Step. Close this window. The list is read again.",
+};
+
+export const SAVED_TOAST = "Step saved";
+
+export const DELETED_TOAST = "Step deleted";
+
+export const SAVE_FAILURE_TITLE = "The save failed";
+
+export const DELETE_FAILURE_TITLE = "The step was not deleted";
+
+export const saveFailure = (outcome: StepSaveOutcome): StepModalFailure => ({
+	title: SAVE_FAILURE_TITLE,
+	summary: stepSaveSummary(outcome),
+	message: outcome.message ?? "",
+	inMoreOptions: outcome.failed !== null && outcome.failed.kind !== "updateStep",
+});
+
+export const deleteFailure = (message: string): StepModalFailure => ({ title: DELETE_FAILURE_TITLE, summary: null, message, inMoreOptions: false });
+
+export const managedStepNotice = (layers: Pick<SolutionLayers, "hasUnmanagedLayer"> | undefined): StepNotice =>
+	layers?.hasUnmanagedLayer
+		? {
+				title: "This step already has an Active layer",
+				text: "Solution imports do not override it. The changes you save now become part of that layer.",
+			}
+		: {
+				title: "This step is managed",
+				text: "A change here adds an Active layer on top of its solution. Later imports of that solution do not replace the change until you remove the layer.",
+			};
+
+const imagesText = (count: number): string => {
+	if (count === 0) {
+		return "The step has no Images.";
+	}
+	return count === 1 ? "The platform deletes its 1 Image with it." : `The platform deletes its ${count} Images with it.`;
+};
+
+export const stepDeleteConfirmation = ({
+	step,
+	targetName,
+}: {
+	step: Pick<RegistrationStep, "pluginTypeName" | "message" | "table" | "images">;
+	targetName: string;
+}): StepDeleteConfirmation => ({
+	title: "Delete this step?",
+	effect: `${shortTypeName(step.pluginTypeName)} stops running on ${stepTrigger(step)} for every user in ${targetName}.`,
+	images: imagesText(step.images.length),
+	confirmLabel: "Delete",
+});

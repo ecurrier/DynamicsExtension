@@ -135,7 +135,7 @@ export const SearchPicker = ({
 			title={fitted?.clipped ? shown : undefined}
 			className={inline ? styles.inline : styles.field}
 			style={fitted ? { width: `${fitted.width}px` } : undefined}
-			input={{ className: mergeClasses(styles.input, monospace && styles.mono) }}
+			input={{ className: mergeClasses(styles.input, monospace && styles.mono), spellCheck: false }}
 			listbox={{ className: listWidth === "field" ? styles.fieldListbox : styles.contentListbox }}
 			positioning={{ matchTargetSize: listWidth === "field" ? "width" : undefined }}
 			open={open}

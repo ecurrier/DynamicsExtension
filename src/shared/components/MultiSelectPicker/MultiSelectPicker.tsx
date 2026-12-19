@@ -16,9 +16,19 @@ interface MultiSelectPickerProps {
 	placeholder?: string;
 	disabled?: boolean;
 	hint?: string;
+	listClassName?: string;
 }
 
-export const MultiSelectPicker = ({ label, options, selected, onChange, placeholder = "Search...", disabled = false, hint }: MultiSelectPickerProps) => {
+export const MultiSelectPicker = ({
+	label,
+	options,
+	selected,
+	onChange,
+	placeholder = "Search...",
+	disabled = false,
+	hint,
+	listClassName,
+}: MultiSelectPickerProps) => {
 	const styles = useStyles();
 	const [query, setQuery] = useState("");
 	const visible = useMemo(() => filterOptions(options, query), [options, query]);
@@ -39,6 +49,7 @@ export const MultiSelectPicker = ({ label, options, selected, onChange, placehol
 					multiselect
 					disabled={disabled}
 					placeholder={placeholder}
+					listbox={{ className: listClassName }}
 					value={query}
 					selectedOptions={selected}
 					onChange={(event) => setQuery(event.target.value)}

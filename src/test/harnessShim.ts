@@ -15,6 +15,7 @@ interface ShimWindow {
 
 export interface HarnessShim {
 	fetch: typeof fetch;
+	logs: string[];
 	invoke: <N extends CommandName>(name: N, args: CommandArgs<N>) => Promise<CommandResult<N>>;
 }
 
@@ -23,11 +24,12 @@ const SHIM_PATH = resolve(process.cwd(), "dev", "harness", "chrome-shim.js");
 const quiet = (): void => undefined;
 
 export const loadHarnessShim = ({ search = "" }: { search?: string } = {}): HarnessShim => {
+	const logs: string[] = [];
 	const window: ShimWindow = { fetch: () => Promise.reject(new Error("harness: the request is not a Web API request")) };
 	const context = createContext({
 		window,
 		location: { search, href: `http://localhost/harness.html${search}` },
-		console: { log: quiet, info: quiet, warn: quiet, error: quiet },
+		console: { log: (...parts: unknown[]) => void logs.push(parts.map(String).join(" ")), info: quiet, warn: quiet, error: quiet },
 		URL,
 		URLSearchParams,
 		Response,
@@ -40,6 +42,7 @@ export const loadHarnessShim = ({ search = "" }: { search?: string } = {}): Harn
 	}
 	return {
 		fetch: window.fetch,
+		logs,
 		invoke: async <N extends CommandName>(name: N, args: CommandArgs<N>): Promise<CommandResult<N>> => {
 			const results = await scripting.executeScript({ args: [name, args ?? null] });
 			const envelope = results[0]?.result;

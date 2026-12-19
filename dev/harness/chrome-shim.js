@@ -305,12 +305,24 @@
 		if (path.startsWith("sdkmessageprocessingstepimages?")) {
 			return jsonResponse({ value: imageRecords(path.match(/_sdkmessageprocessingstepid_value eq ([0-9a-f-]{36})/)?.[1]) });
 		}
+		const refusalResponse = (refusal) =>
+			refusal ? jsonResponse({ error: { code: "0x80040203", message: refusal.message } }, refusal.status) : new Response(null, { status: 204 });
+		if (path.startsWith("sdkmessageprocessingstepsecureconfigs") && method === "POST") {
+			const row = createSecureConfigurationRow(JSON.parse(init?.body ?? "{}").secureconfig ?? "");
+			return jsonResponse({ sdkmessageprocessingstepsecureconfigid: row.id, secureconfig: row.value }, 201);
+		}
+		if (path.startsWith("sdkmessageprocessingstepsecureconfigs(") && method !== "GET") {
+			const id = path.match(/^sdkmessageprocessingstepsecureconfigs\(([0-9a-f-]{36})\)/)?.[1];
+			return refusalResponse(
+				method === "DELETE" ? deleteSecureConfigurationRow(id) : writeSecureConfigurationRow(id, JSON.parse(init?.body ?? "{}").secureconfig ?? "")
+			);
+		}
 		if (path.startsWith("sdkmessageprocessingstepsecureconfigs(")) {
 			const secured = pluginSteps.find((candidate) => candidate.secureConfiguration && path.includes(candidate.secureConfiguration.id));
 			if (!secured) {
 				return jsonResponse({ error: { message: "Not found" } }, 404);
 			}
-			if (secured.secureConfiguration.value === null) {
+			if (!secured.secureConfiguration.readable) {
 				return jsonResponse(
 					{ error: { code: "0x80040220", message: "Principal user is missing prvReadSdkMessageProcessingStepSecureConfig privilege." } },
 					403
@@ -322,9 +334,11 @@
 			});
 		}
 		if (path.startsWith("sdkmessageprocessingsteps(") && method === "PATCH") {
-			const body = JSON.parse(init?.body ?? "{}");
-			const refusal = setSeededStepState(path.match(/^sdkmessageprocessingsteps\(([0-9a-f-]{36})\)/)?.[1], body.statecode === 0);
-			return refusal ? jsonResponse({ error: { code: "0x80040203", message: refusal.message } }, refusal.status) : new Response(null, { status: 204 });
+			console.log("[harness] PATCH", path, init?.body ?? "");
+			return refusalResponse(patchSeededStep(path.match(/^sdkmessageprocessingsteps\(([0-9a-f-]{36})\)/)?.[1], JSON.parse(init?.body ?? "{}")));
+		}
+		if (path.startsWith("sdkmessageprocessingsteps(") && method === "DELETE") {
+			return refusalResponse(deleteSeededStep(path.match(/^sdkmessageprocessingsteps\(([0-9a-f-]{36})\)/)?.[1]));
 		}
 		if (path.startsWith("sdkmessageprocessingsteps(")) {
 			const step = pluginSteps.find((candidate) => path.includes(candidate.id));
@@ -614,14 +628,14 @@
 			mode: 1,
 			asyncAutoDelete: true,
 			unsecureConfiguration: ERP_CONFIGURATION,
-			secureConfiguration: { id: guid(4601), value: null },
+			secureConfiguration: { id: guid(4601), value: '{"erpKey":"only an administrator reads this"}', readable: false },
 		}),
 		seedStep(5, guid(4205), "Update", "account", 40, {
 			mode: 1,
 			asyncAutoDelete: true,
 			filteringColumns: ["name", "creditlimit", "primarycontactid"],
 			unsecureConfiguration: ERP_CONFIGURATION,
-			secureConfiguration: { id: guid(4600), value: '{"erpKey":"harness-only"}' },
+			secureConfiguration: { id: guid(4600), value: '{"erpKey":"harness-only"}', readable: true },
 			images: [seedImage(1, "PreImage", ["name", "creditlimit"]), seedImage(2, "PostImage", [])],
 		}),
 		seedStep(6, guid(4206), "Update", "account", 40, { executionOrder: 2, enabled: false }),
@@ -684,21 +698,26 @@
 		if (!step.secureConfiguration) {
 			return { state: "none" };
 		}
-		const { id, value } = step.secureConfiguration;
-		return value === null ? { state: "unreadable", id } : { state: "readable", id, value };
+		const { id, value, readable } = step.secureConfiguration;
+		return readable ? { state: "readable", id, value } : { state: "unreadable", id };
 	};
 	if (new URLSearchParams(location.search).get("registration") === "empty") {
 		for (const list of [pluginPackages, pluginAssemblies, pluginTypes, pluginSteps]) {
 			list.length = 0;
 		}
 	}
-	const refusedSteps = new Set(
-		(new URLSearchParams(location.search).get("registrationFailStep") ?? "")
-			.split(",")
-			.map((value) => value.trim())
-			.filter((value) => /^\d{1,4}$/.test(value))
-			.map((value) => guid(Number(value)))
-	);
+	const seededStepsIn = (parameter) =>
+		new Set(
+			(new URLSearchParams(location.search).get(parameter) ?? "")
+				.split(",")
+				.map((value) => value.trim())
+				.filter((value) => /^\d{1,4}$/.test(value))
+				.map((value) => guid(Number(value)))
+		);
+	const refusedSteps = seededStepsIn("registrationFailStep");
+	const refusedSaves = seededStepsIn("registrationFailSave");
+	const refusedSecureConfigurations = seededStepsIn("registrationFailSecureConfiguration");
+	const refusedDeletes = seededStepsIn("registrationFailDelete");
 	const STEP_STATE_BODIES = { enabled: { statecode: 0, statuscode: 1 }, disabled: { statecode: 1, statuscode: 2 } };
 	const setSeededStepState = (id, enabled) => {
 		const step = pluginSteps.find((candidate) => candidate.id === id);
@@ -711,6 +730,180 @@
 		step.enabled = enabled;
 		return null;
 	};
+	const SECURE_CONFIGURATION_BIND = "sdkmessageprocessingstepsecureconfigid@odata.bind";
+	const STEP_USER_NAMES = { [guid(301)]: "Remote Jane", [guid(302)]: "Remote John", [guid(4500)]: "Integration Service", u1: "Jane Doe" };
+	const unlinkedSecureConfigurations = [];
+	let createdSecureConfigurations = 0;
+	const boundId = (reference) => String(reference).match(/\(([^)]+)\)/)?.[1] ?? null;
+	const stepNotFound = (id) => ({ status: 404, message: `sdkmessageprocessingstep With Id = ${id} Does Not Exist` });
+	const seededStep = (id) => pluginSteps.find((candidate) => candidate.id === id);
+	const stepPatchBody = (changes) => {
+		const body = {};
+		const bind = (entitySet, id) => (id === null ? null : `/${entitySet}(${id})`);
+		if (changes.name !== undefined) {
+			body.name = changes.name;
+		}
+		if (changes.pluginTypeId !== undefined) {
+			body["eventhandler_plugintype@odata.bind"] = bind("plugintypes", changes.pluginTypeId);
+			body["plugintypeid@odata.bind"] = bind("plugintypes", changes.pluginTypeId);
+		}
+		if (changes.messageId !== undefined) {
+			body["sdkmessageid@odata.bind"] = bind("sdkmessages", changes.messageId);
+		}
+		if (changes.filterId !== undefined) {
+			body["sdkmessagefilterid@odata.bind"] = bind("sdkmessagefilters", changes.filterId);
+		}
+		if (changes.stage !== undefined) {
+			body.stage = changes.stage;
+		}
+		if (changes.mode !== undefined) {
+			body.mode = changes.mode;
+		}
+		if (changes.executionOrder !== undefined) {
+			body.rank = changes.executionOrder;
+		}
+		if (changes.filteringColumns !== undefined) {
+			body.filteringattributes = changes.filteringColumns.length > 0 ? changes.filteringColumns.join(",") : null;
+		}
+		if (changes.description !== undefined) {
+			body.description = changes.description;
+		}
+		if (changes.runAsUserId !== undefined) {
+			body["impersonatinguserid@odata.bind"] = bind("systemusers", changes.runAsUserId);
+		}
+		if (changes.asyncAutoDelete !== undefined) {
+			body.asyncautodelete = changes.asyncAutoDelete;
+		}
+		if (changes.unsecureConfiguration !== undefined) {
+			body.configuration = changes.unsecureConfiguration;
+		}
+		return body;
+	};
+	const linkSecureConfiguration = (step, reference) => {
+		if (refusedSecureConfigurations.has(step.id)) {
+			return { status: 403, message: "Principal user is missing prvWriteSdkMessageProcessingStepSecureConfig privilege. (harness)" };
+		}
+		if (step.secureConfiguration) {
+			unlinkedSecureConfigurations.push(step.secureConfiguration);
+			step.secureConfiguration = null;
+		}
+		if (reference !== null) {
+			const index = unlinkedSecureConfigurations.findIndex((candidate) => candidate.id === boundId(reference));
+			if (index < 0) {
+				return { status: 404, message: `sdkmessageprocessingstepsecureconfig With Id = ${boundId(reference)} Does Not Exist` };
+			}
+			step.secureConfiguration = unlinkedSecureConfigurations.splice(index, 1)[0];
+		}
+		return null;
+	};
+	const patchSeededStep = (id, body) => {
+		if ("statecode" in body) {
+			return setSeededStepState(id, body.statecode === 0);
+		}
+		const step = seededStep(id);
+		if (!step) {
+			return stepNotFound(id);
+		}
+		if (SECURE_CONFIGURATION_BIND in body) {
+			return linkSecureConfiguration(step, body[SECURE_CONFIGURATION_BIND]);
+		}
+		if (refusedSaves.has(id)) {
+			return { status: 400, message: `The step ${step.name} cannot be changed by this user. (harness)` };
+		}
+		const has = (column) => column in body;
+		if (has("name")) {
+			step.name = body.name;
+		}
+		if (has("eventhandler_plugintype@odata.bind")) {
+			step.pluginTypeId = boundId(body["eventhandler_plugintype@odata.bind"]);
+		}
+		if (has("sdkmessageid@odata.bind")) {
+			step.message = stepMessages.find((message) => message.id === boundId(body["sdkmessageid@odata.bind"]))?.name ?? step.message;
+		}
+		if (has("sdkmessagefilterid@odata.bind")) {
+			const filterId = body["sdkmessagefilterid@odata.bind"] === null ? null : boundId(body["sdkmessagefilterid@odata.bind"]);
+			const filter = stepMessages.flatMap((message) => message.filters).find((candidate) => candidate.id === filterId);
+			step.table = filter && filter.table !== NO_TABLE_CODE ? filter.table : null;
+		}
+		if (has("stage")) {
+			step.stage = body.stage;
+		}
+		if (has("mode")) {
+			step.mode = body.mode;
+		}
+		if (has("rank")) {
+			step.executionOrder = body.rank;
+		}
+		if (has("filteringattributes")) {
+			step.filteringColumns = body.filteringattributes ? String(body.filteringattributes).split(",") : [];
+		}
+		if (has("description")) {
+			step.description = body.description;
+		}
+		if (has("impersonatinguserid@odata.bind")) {
+			const userId = body["impersonatinguserid@odata.bind"] === null ? null : boundId(body["impersonatinguserid@odata.bind"]);
+			step.runAsUser = userId === null ? null : { id: userId, name: STEP_USER_NAMES[userId] ?? "Contoso User" };
+		}
+		if (has("asyncautodelete")) {
+			step.asyncAutoDelete = body.asyncautodelete;
+		}
+		if (has("configuration")) {
+			step.unsecureConfiguration = body.configuration;
+		}
+		if (step.isManaged) {
+			step.hasActiveLayer = true;
+		}
+		return null;
+	};
+	const deleteSeededStep = (id) => {
+		const step = seededStep(id);
+		if (!step) {
+			return stepNotFound(id);
+		}
+		if (refusedDeletes.has(id)) {
+			return { status: 400, message: `The step ${step.name} is required by another component. It cannot be deleted. (harness)` };
+		}
+		if (step.secureConfiguration) {
+			unlinkedSecureConfigurations.push(step.secureConfiguration);
+		}
+		pluginSteps.splice(pluginSteps.indexOf(step), 1);
+		return null;
+	};
+	const createSecureConfigurationRow = (value) => {
+		createdSecureConfigurations += 1;
+		const row = { id: guid(4610 + createdSecureConfigurations), value, readable: true };
+		unlinkedSecureConfigurations.push(row);
+		return row;
+	};
+	const writeSecureConfigurationRow = (id, value) => {
+		const step = pluginSteps.find((candidate) => candidate.secureConfiguration?.id === id);
+		const row = step ? step.secureConfiguration : unlinkedSecureConfigurations.find((candidate) => candidate.id === id);
+		if (!row) {
+			return { status: 404, message: `sdkmessageprocessingstepsecureconfig With Id = ${id} Does Not Exist` };
+		}
+		if (step && refusedSecureConfigurations.has(step.id)) {
+			return { status: 403, message: "Principal user is missing prvWriteSdkMessageProcessingStepSecureConfig privilege. (harness)" };
+		}
+		row.value = value;
+		return null;
+	};
+	const deleteSecureConfigurationRow = (id) => {
+		if (pluginSteps.some((candidate) => candidate.secureConfiguration?.id === id)) {
+			return { status: 400, message: "The secure configuration is referenced by a step. It cannot be deleted. (harness)" };
+		}
+		const index = unlinkedSecureConfigurations.findIndex((candidate) => candidate.id === id);
+		if (index < 0) {
+			return { status: 404, message: `sdkmessageprocessingstepsecureconfig With Id = ${id} Does Not Exist` };
+		}
+		unlinkedSecureConfigurations.splice(index, 1);
+		return null;
+	};
+	const orThrow = (refusal) => {
+		if (refusal) {
+			throw new Error(refusal.message);
+		}
+	};
+	const logWrite = (method, path, body) => console.log("[harness]", method, path, ...(body === undefined ? [] : [JSON.stringify(body)]));
 	const composeRegistration = () => ({
 		packages: pluginPackages.map((pkg) => ({
 			id: pkg.id,
@@ -3521,6 +3714,46 @@
 		"pluginRegistration.listMessages": () => listStepMessages(),
 		"pluginRegistration.listMessagesForTable": (args) => listMessagesForTable(String(args.table).trim().toLowerCase()),
 		"pluginRegistration.listTablesForMessage": (args) => listTablesForMessage(String(args.messageId).toLowerCase()),
+		"pluginRegistration.updateStep": (args) => {
+			const body = stepPatchBody(args.changes);
+			logWrite("PATCH", `sdkmessageprocessingsteps(${args.id})`, body);
+			orThrow(patchSeededStep(args.id, body));
+		},
+		"pluginRegistration.deleteStep": (args) => {
+			logWrite("DELETE", `sdkmessageprocessingsteps(${args.id})`);
+			const secureConfigurationId = seededStep(args.id)?.secureConfiguration?.id;
+			orThrow(deleteSeededStep(args.id));
+			if (secureConfigurationId) {
+				deleteSecureConfigurationRow(secureConfigurationId);
+			}
+		},
+		"pluginRegistration.createSecureConfiguration": (args) => {
+			const step = seededStep(args.stepId);
+			if (!step) {
+				orThrow(stepNotFound(args.stepId));
+			}
+			const row = createSecureConfigurationRow(args.value);
+			const body = { [SECURE_CONFIGURATION_BIND]: `/sdkmessageprocessingstepsecureconfigs(${row.id})` };
+			logWrite("POST", "sdkmessageprocessingstepsecureconfigs", { secureconfig: args.value });
+			logWrite("PATCH", `sdkmessageprocessingsteps(${args.stepId})`, body);
+			const refusal = patchSeededStep(args.stepId, body);
+			if (refusal) {
+				deleteSecureConfigurationRow(row.id);
+			}
+			orThrow(refusal);
+			return { id: row.id };
+		},
+		"pluginRegistration.updateSecureConfiguration": (args) => {
+			logWrite("PATCH", `sdkmessageprocessingstepsecureconfigs(${args.id})`, { secureconfig: args.value });
+			orThrow(writeSecureConfigurationRow(args.id, args.value));
+		},
+		"pluginRegistration.deleteSecureConfiguration": (args) => {
+			const body = { [SECURE_CONFIGURATION_BIND]: null };
+			logWrite("PATCH", `sdkmessageprocessingsteps(${args.stepId})`, body);
+			orThrow(patchSeededStep(args.stepId, body));
+			logWrite("DELETE", `sdkmessageprocessingstepsecureconfigs(${args.id})`);
+			orThrow(deleteSecureConfigurationRow(args.id));
+		},
 		"pluginRegistration.setStepState": (args) => {
 			const failed = [];
 			args.ids.forEach((id) => {

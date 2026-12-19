@@ -784,3 +784,227 @@ describe("pluginRegistrationOperations.listTablesForMessage", () => {
 		expect(calls).toHaveLength(2);
 	});
 });
+
+describe("pluginRegistrationOperations.updateStep", () => {
+	const FILTER = "12121212-1212-4212-8212-121212121212";
+	const MESSAGE = "13131313-1313-4313-8313-131313131313";
+
+	it("sends one PATCH with only the columns that changed", async () => {
+		const { http, calls } = createFakeHttp();
+		await pluginRegistrationOperations(http).updateStep({ id: `{${STEP_UPDATE.toUpperCase()}}`, changes: { stage: 40 } });
+		expect(calls).toEqual([{ method: "PATCH", path: `sdkmessageprocessingsteps(${STEP_UPDATE})`, body: { stage: 40 }, headers: undefined }]);
+	});
+
+	it("maps every column to its name on the step", async () => {
+		const { http, calls } = createFakeHttp();
+		await pluginRegistrationOperations(http).updateStep({
+			id: STEP_UPDATE,
+			changes: {
+				name: "Check credit",
+				stage: 20,
+				mode: 1,
+				executionOrder: 3,
+				filteringColumns: ["creditlimit", " Name "],
+				description: "Checks the credit limit.",
+				asyncAutoDelete: true,
+				unsecureConfiguration: '{"limit":10}',
+			},
+		});
+		expect(calls[0]?.body).toEqual({
+			name: "Check credit",
+			stage: 20,
+			mode: 1,
+			rank: 3,
+			filteringattributes: "creditlimit,name",
+			description: "Checks the credit limit.",
+			asyncautodelete: true,
+			configuration: '{"limit":10}',
+		});
+	});
+
+	it("binds the Plug-in Type twice, the message, the filter and the user", async () => {
+		const { http, calls } = createFakeHttp();
+		await pluginRegistrationOperations(http).updateStep({
+			id: STEP_UPDATE,
+			changes: { pluginTypeId: TYPE_ROLLUP.toUpperCase(), messageId: MESSAGE, filterId: FILTER, runAsUserId: USER },
+		});
+		expect(calls[0]?.body).toEqual({
+			"eventhandler_plugintype@odata.bind": `/plugintypes(${TYPE_ROLLUP})`,
+			"plugintypeid@odata.bind": `/plugintypes(${TYPE_ROLLUP})`,
+			"sdkmessageid@odata.bind": `/sdkmessages(${MESSAGE})`,
+			"sdkmessagefilterid@odata.bind": `/sdkmessagefilters(${FILTER})`,
+			"impersonatinguserid@odata.bind": `/systemusers(${USER})`,
+		});
+	});
+
+	it("removes the filter, the user and the text that was cleared", async () => {
+		const { http, calls } = createFakeHttp();
+		await pluginRegistrationOperations(http).updateStep({
+			id: STEP_UPDATE,
+			changes: { filterId: null, runAsUserId: null, filteringColumns: [], description: null, unsecureConfiguration: null },
+		});
+		expect(calls[0]?.body).toEqual({
+			"sdkmessagefilterid@odata.bind": null,
+			"impersonatinguserid@odata.bind": null,
+			filteringattributes: null,
+			description: null,
+			configuration: null,
+		});
+	});
+
+	it("writes nothing when nothing changed, and rejects a bad value before any write", async () => {
+		const { http, calls } = createFakeHttp();
+		const operations = pluginRegistrationOperations(http);
+		await operations.updateStep({ id: STEP_UPDATE, changes: {} });
+		await expect(operations.updateStep({ id: "nope", changes: { stage: 40 } })).rejects.toMatchObject({ code: "InvalidArgument" });
+		await expect(operations.updateStep({ id: STEP_UPDATE, changes: { messageId: "nope" } })).rejects.toMatchObject({ code: "InvalidArgument" });
+		await expect(operations.updateStep({ id: STEP_UPDATE, changes: { executionOrder: 1.5 } })).rejects.toMatchObject({ code: "InvalidArgument" });
+		await expect(operations.updateStep({ id: STEP_UPDATE, changes: { filteringColumns: ["name, x"] } })).rejects.toMatchObject({ code: "InvalidArgument" });
+		expect(calls).toEqual([]);
+	});
+
+	it("fails with the platform's message", async () => {
+		const refusal = JSON.stringify({ error: { code: "0x80040203", message: "Asynchronous steps are only valid in PostOperation." } });
+		const { http } = createFakeHttp({
+			"PATCH sdkmessageprocessingsteps": () => {
+				throw new DataverseHttpError(400, "Bad Request", refusal);
+			},
+		});
+		await expect(pluginRegistrationOperations(http).updateStep({ id: STEP_UPDATE, changes: { mode: 1 } })).rejects.toThrow(
+			"Asynchronous steps are only valid in PostOperation."
+		);
+	});
+});
+
+describe("pluginRegistrationOperations.deleteStep", () => {
+	it("deletes the step, then its secure configuration", async () => {
+		const { http, calls } = createFakeHttp({
+			[`GET sdkmessageprocessingsteps(${STEP_UPDATE})`]: { _sdkmessageprocessingstepsecureconfigid_value: SECURE.toUpperCase() },
+		});
+		await pluginRegistrationOperations(http).deleteStep({ id: STEP_UPDATE });
+		expect(calls.map((call) => `${call.method} ${call.path}`)).toEqual([
+			`GET sdkmessageprocessingsteps(${STEP_UPDATE})?$select=_sdkmessageprocessingstepsecureconfigid_value`,
+			`DELETE sdkmessageprocessingsteps(${STEP_UPDATE})`,
+			`DELETE sdkmessageprocessingstepsecureconfigs(${SECURE})`,
+		]);
+	});
+
+	it("deletes only the step when it has no secure configuration", async () => {
+		const { http, calls } = createFakeHttp({
+			[`GET sdkmessageprocessingsteps(${STEP_UPDATE})`]: { _sdkmessageprocessingstepsecureconfigid_value: null },
+		});
+		await pluginRegistrationOperations(http).deleteStep({ id: STEP_UPDATE });
+		expect(calls.map((call) => call.method)).toEqual(["GET", "DELETE"]);
+	});
+
+	it("still succeeds when the secure configuration cannot be deleted", async () => {
+		const { http } = createFakeHttp({
+			[`GET sdkmessageprocessingsteps(${STEP_UPDATE})`]: { _sdkmessageprocessingstepsecureconfigid_value: SECURE },
+			"DELETE sdkmessageprocessingstepsecureconfigs": () => {
+				throw new DataverseHttpError(403, "Forbidden", "");
+			},
+		});
+		await expect(pluginRegistrationOperations(http).deleteStep({ id: STEP_UPDATE })).resolves.toBeUndefined();
+	});
+
+	it("fails with the platform's message and leaves the secure configuration alone when the step is not deleted", async () => {
+		const refusal = JSON.stringify({ error: { code: "0x8004f026", message: "A managed step cannot be deleted." } });
+		const { http, calls } = createFakeHttp({
+			[`GET sdkmessageprocessingsteps(${STEP_UPDATE})`]: { _sdkmessageprocessingstepsecureconfigid_value: SECURE },
+			"DELETE sdkmessageprocessingsteps(": () => {
+				throw new DataverseHttpError(400, "Bad Request", refusal);
+			},
+		});
+		await expect(pluginRegistrationOperations(http).deleteStep({ id: STEP_UPDATE })).rejects.toThrow("A managed step cannot be deleted.");
+		expect(calls.map((call) => call.method)).toEqual(["GET", "DELETE"]);
+	});
+
+	it("rejects a bad id before any request", async () => {
+		const { http, calls } = createFakeHttp();
+		await expect(pluginRegistrationOperations(http).deleteStep({ id: "nope" })).rejects.toMatchObject({ code: "InvalidArgument" });
+		expect(calls).toEqual([]);
+	});
+});
+
+describe("pluginRegistrationOperations, the secure configuration of a step", () => {
+	const BIND = "sdkmessageprocessingstepsecureconfigid@odata.bind";
+
+	it("creates the row first, then links the step to it", async () => {
+		const { http, calls } = createFakeHttp({
+			"POST sdkmessageprocessingstepsecureconfigs": { sdkmessageprocessingstepsecureconfigid: SECURE.toUpperCase(), secureconfig: "secret" },
+		});
+		const created = await pluginRegistrationOperations(http).createSecureConfiguration({ stepId: STEP_UPDATE, value: "secret" });
+		expect(created).toEqual({ id: SECURE });
+		expect(calls).toEqual([
+			{
+				method: "POST",
+				path: "sdkmessageprocessingstepsecureconfigs",
+				body: { secureconfig: "secret" },
+				headers: { Prefer: "return=representation" },
+			},
+			{
+				method: "PATCH",
+				path: `sdkmessageprocessingsteps(${STEP_UPDATE})`,
+				body: { [BIND]: `/sdkmessageprocessingstepsecureconfigs(${SECURE})` },
+				headers: undefined,
+			},
+		]);
+	});
+
+	it("deletes the new row again when the step cannot be linked, and fails with the platform's message", async () => {
+		const { http, calls } = createFakeHttp({
+			"POST sdkmessageprocessingstepsecureconfigs": { sdkmessageprocessingstepsecureconfigid: SECURE },
+			"PATCH sdkmessageprocessingsteps": () => {
+				throw new DataverseHttpError(400, "Bad Request", JSON.stringify({ error: { message: "The step cannot be changed." } }));
+			},
+		});
+		await expect(pluginRegistrationOperations(http).createSecureConfiguration({ stepId: STEP_UPDATE, value: "secret" })).rejects.toThrow(
+			"The step cannot be changed."
+		);
+		expect(calls.map((call) => `${call.method} ${call.path}`)).toEqual([
+			"POST sdkmessageprocessingstepsecureconfigs",
+			`PATCH sdkmessageprocessingsteps(${STEP_UPDATE})`,
+			`DELETE sdkmessageprocessingstepsecureconfigs(${SECURE})`,
+		]);
+	});
+
+	it("fails when the platform does not return the new row, and rejects a bad step id before any write", async () => {
+		const { http, calls } = createFakeHttp();
+		const operations = pluginRegistrationOperations(http);
+		await expect(operations.createSecureConfiguration({ stepId: STEP_UPDATE, value: "secret" })).rejects.toThrow("did not return");
+		expect(calls).toHaveLength(1);
+		await expect(operations.createSecureConfiguration({ stepId: "nope", value: "secret" })).rejects.toMatchObject({ code: "InvalidArgument" });
+		expect(calls).toHaveLength(1);
+	});
+
+	it("updates the text of the existing row", async () => {
+		const { http, calls } = createFakeHttp();
+		await pluginRegistrationOperations(http).updateSecureConfiguration({ id: SECURE.toUpperCase(), value: "new secret" });
+		expect(calls).toEqual([
+			{ method: "PATCH", path: `sdkmessageprocessingstepsecureconfigs(${SECURE})`, body: { secureconfig: "new secret" }, headers: undefined },
+		]);
+	});
+
+	it("removes the link from the step, then deletes the row", async () => {
+		const { http, calls } = createFakeHttp();
+		await pluginRegistrationOperations(http).deleteSecureConfiguration({ stepId: STEP_UPDATE, id: SECURE });
+		expect(calls).toEqual([
+			{ method: "PATCH", path: `sdkmessageprocessingsteps(${STEP_UPDATE})`, body: { [BIND]: null }, headers: undefined },
+			{ method: "DELETE", path: `sdkmessageprocessingstepsecureconfigs(${SECURE})`, body: undefined, headers: undefined },
+		]);
+	});
+
+	it("does not delete the row when the link cannot be removed, and rejects bad ids before any write", async () => {
+		const { http, calls } = createFakeHttp({
+			"PATCH sdkmessageprocessingsteps": () => {
+				throw new DataverseHttpError(403, "Forbidden", "");
+			},
+		});
+		const operations = pluginRegistrationOperations(http);
+		await expect(operations.deleteSecureConfiguration({ stepId: STEP_UPDATE, id: SECURE })).rejects.toThrow("403 Forbidden");
+		expect(calls).toHaveLength(1);
+		await expect(operations.deleteSecureConfiguration({ stepId: STEP_UPDATE, id: "nope" })).rejects.toMatchObject({ code: "InvalidArgument" });
+		await expect(operations.updateSecureConfiguration({ id: "nope", value: "x" })).rejects.toMatchObject({ code: "InvalidArgument" });
+		expect(calls).toHaveLength(1);
+	});
+});

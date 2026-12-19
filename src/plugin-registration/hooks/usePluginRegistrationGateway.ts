@@ -3,7 +3,20 @@ import { pluginRegistrationOperations } from "@/shared/lib";
 
 export const pluginRegistrationGateway = defineGateway({
 	namespace: "pluginRegistration",
-	operations: ["getRegistration", "getStep", "getLayers", "setStepState", "listMessages", "listMessagesForTable", "listTablesForMessage"],
+	operations: [
+		"getRegistration",
+		"getStep",
+		"getLayers",
+		"setStepState",
+		"updateStep",
+		"deleteStep",
+		"createSecureConfiguration",
+		"updateSecureConfiguration",
+		"deleteSecureConfiguration",
+		"listMessages",
+		"listMessagesForTable",
+		"listTablesForMessage",
+	],
 	factory: pluginRegistrationOperations,
 	timeouts: { getRegistration: 90_000, setStepState: 120_000, listMessages: 90_000 },
 });
