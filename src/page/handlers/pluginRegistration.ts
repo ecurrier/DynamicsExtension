@@ -1,0 +1,14 @@
+import { defineHandlers } from "@/messaging/page";
+import { pageHttp, requireModelDrivenApp, runOperation } from "@/page/xrm";
+import { pluginRegistrationOperations } from "@/shared/lib";
+
+const operations = () => {
+	requireModelDrivenApp();
+	return pluginRegistrationOperations(pageHttp());
+};
+
+export const pluginRegistrationHandlers = defineHandlers({
+	"pluginRegistration.getRegistration": () => runOperation(() => operations().getRegistration()),
+	"pluginRegistration.getStep": (request) => runOperation(() => operations().getStep(request)),
+	"pluginRegistration.getLayers": (request) => runOperation(() => operations().getLayers(request)),
+});

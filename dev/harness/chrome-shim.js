@@ -290,12 +290,36 @@
 		if (path.startsWith("plugintypes?")) {
 			return jsonResponse({ value: pluginTypes.map(toPluginTypeRecord) });
 		}
-		if (path.startsWith("msdyn_componentlayers?") && path.includes("PluginPackage")) {
-			const pkg = pluginPackages.find((candidate) => path.includes(candidate.id));
-			return jsonResponse({ value: pkg ? pkg.layers.map((layer) => toLayerRecord(pkg, layer)) : [] });
+		if (path.startsWith("plugintypes(")) {
+			const type = pluginTypes.find((candidate) => path.includes(candidate.id));
+			return type ? jsonResponse(toPluginTypeRecord(type)) : jsonResponse({ error: { message: "Not found" } }, 404);
+		}
+		const layerRequest = path.match(/^msdyn_componentlayers\?.*msdyn_solutioncomponentname eq '(PluginPackage|PluginAssembly|SDKMessageProcessingStep)'/);
+		if (layerRequest) {
+			const component = registrationLayers(path.match(/msdyn_componentid eq '([^']+)'/)?.[1], layerRequest[1]);
+			return jsonResponse({ value: component ? component.layers.map((layer) => toLayerRecord(component, layer)) : [] });
 		}
 		if (path.startsWith("sdkmessageprocessingsteps?")) {
-			return jsonResponse({ value: pluginSteps.map(toStepRecord) });
+			return jsonResponse({ value: stepRecords(!path.includes("ishidden/Value eq false")) });
+		}
+		if (path.startsWith("sdkmessageprocessingstepimages?")) {
+			return jsonResponse({ value: imageRecords(path.match(/_sdkmessageprocessingstepid_value eq ([0-9a-f-]{36})/)?.[1]) });
+		}
+		if (path.startsWith("sdkmessageprocessingstepsecureconfigs(")) {
+			const secured = pluginSteps.find((candidate) => candidate.secureConfiguration && path.includes(candidate.secureConfiguration.id));
+			if (!secured) {
+				return jsonResponse({ error: { message: "Not found" } }, 404);
+			}
+			if (secured.secureConfiguration.value === null) {
+				return jsonResponse(
+					{ error: { code: "0x80040220", message: "Principal user is missing prvReadSdkMessageProcessingStepSecureConfig privilege." } },
+					403
+				);
+			}
+			return jsonResponse({
+				sdkmessageprocessingstepsecureconfigid: secured.secureConfiguration.id,
+				secureconfig: secured.secureConfiguration.value,
+			});
 		}
 		if (path.startsWith("sdkmessageprocessingsteps(")) {
 			const step = pluginSteps.find((candidate) => path.includes(candidate.id));
@@ -477,17 +501,31 @@
 	});
 
 	const pluginAssemblies = [
-		{ id: guid(4100), name: "Contoso.Plugins", version: "1.0.0.0", packageId: guid(4300) },
-		{ id: guid(4101), name: "Contoso.Workflows", version: "2.3.0.0", packageId: guid(4302) },
-		{ id: guid(4102), name: "Fabrikam.Integration", version: "1.2.0.0", packageId: guid(4301) },
-		{ id: guid(4103), name: "Legacy.Plugins", version: "0.9.0.0", packageId: null },
+		{ id: guid(4100), name: "Contoso.Plugins", version: "1.0.0.0", packageId: guid(4300), isManaged: false, modifiedOn: "2026-09-08T14:12:00Z" },
+		{ id: guid(4102), name: "Fabrikam.Integration", version: "1.2.0.0", packageId: guid(4301), isManaged: true, modifiedOn: "2026-07-30T08:45:00Z" },
+		{ id: guid(4101), name: "Contoso.Workflows", version: "2.3.0.0", packageId: null, isManaged: false, modifiedOn: "2026-09-09T16:20:00Z" },
 	];
 	const pluginTypes = [
-		{ id: guid(4200), name: "Contoso.Plugins.AccountPreCreate", assemblyId: guid(4100) },
-		{ id: guid(4201), name: "Contoso.Plugins.ContactPostUpdate", assemblyId: guid(4100) },
-		{ id: guid(4202), name: "Contoso.Workflows.SendNotification", assemblyId: guid(4101) },
-		{ id: guid(4203), name: "Fabrikam.Integration.SyncOrders", assemblyId: guid(4102) },
+		{ id: guid(4200), name: "Contoso.Plugins.AccountPreCreate", assemblyId: guid(4100), isWorkflowActivity: false },
+		{ id: guid(4201), name: "Contoso.Plugins.ContactPostUpdate", assemblyId: guid(4100), isWorkflowActivity: false },
+		{ id: guid(4204), name: "Contoso.Plugins.ValidateCreditLimit", assemblyId: guid(4100), isWorkflowActivity: false },
+		{ id: guid(4205), name: "Contoso.Plugins.SyncToErp", assemblyId: guid(4100), isWorkflowActivity: false },
+		{ id: guid(4206), name: "Contoso.Plugins.AuditWriter", assemblyId: guid(4100), isWorkflowActivity: false },
+		{ id: guid(4207), name: "Contoso.Plugins.CalculateOrderTotals", assemblyId: guid(4100), isWorkflowActivity: false },
+		{ id: guid(4203), name: "Fabrikam.Integration.SyncOrders", assemblyId: guid(4102), isWorkflowActivity: false },
+		{ id: guid(4208), name: "Contoso.Workflows.OpportunityRollup", assemblyId: guid(4101), isWorkflowActivity: false },
+		{ id: guid(4202), name: "Contoso.Workflows.SendNotification", assemblyId: guid(4101), isWorkflowActivity: true },
 	];
+	const ACTIVE_LAYER = { solutionName: "Active", publisherName: "Contoso", isManaged: false, version: null, changedOn: "2026-09-08T14:12:00Z" };
+	const FABRIKAM_LAYER = {
+		solutionName: "FabrikamIntegration",
+		publisherName: "Fabrikam",
+		isManaged: true,
+		version: "2.0.1.0",
+		changedOn: "2026-07-30T08:45:00Z",
+	};
+	const layersOf = (isManaged, hasActiveLayer) =>
+		[...(hasActiveLayer ? [ACTIVE_LAYER] : []), ...(isManaged ? [FABRIKAM_LAYER] : [])].map((layer, index) => ({ order: index + 1, ...layer }));
 	const pluginPackages = [
 		{
 			id: guid(4300),
@@ -496,11 +534,8 @@
 			version: "1.4.0",
 			modifiedOn: "2026-09-08T14:12:00Z",
 			modifiedBy: "Jane Doe",
-			isManaged: true,
-			layers: [
-				{ order: 1, solutionName: "Active", publisherName: "Contoso", isManaged: false, version: null, changedOn: "2026-09-08T14:12:00Z" },
-				{ order: 2, solutionName: "ContosoPlugins", publisherName: "Contoso", isManaged: true, version: "1.4.0.0", changedOn: "2026-08-20T09:00:00Z" },
-			],
+			isManaged: false,
+			layers: layersOf(false, true),
 		},
 		{
 			id: guid(4301),
@@ -510,46 +545,96 @@
 			modifiedOn: "2026-07-30T08:45:00Z",
 			modifiedBy: "Fabrikam Deploy",
 			isManaged: true,
-			layers: [
-				{
-					order: 1,
-					solutionName: "FabrikamIntegration",
-					publisherName: "Fabrikam",
-					isManaged: true,
-					version: "2.0.1.0",
-					changedOn: "2026-07-30T08:45:00Z",
-				},
-			],
-		},
-		{
-			id: guid(4302),
-			name: "Contoso.Workflows",
-			uniqueName: "contoso_Contoso.Workflows",
-			version: "2.3.0",
-			modifiedOn: "2026-09-09T16:20:00Z",
-			modifiedBy: "Jane Doe",
-			isManaged: false,
-			layers: [{ order: 1, solutionName: "Active", publisherName: "Contoso", isManaged: false, version: null, changedOn: "2026-09-09T16:20:00Z" }],
+			layers: layersOf(true, true),
 		},
 	];
-	const stepMessages = ["Create", "Update", "Delete", "Retrieve"];
-	const stepEntities = ["account", "contact", "opportunity"];
-	const pluginSteps = Array.from({ length: 12 }, (_, i) => {
-		const type = pluginTypes[i % 4];
-		const assembly = pluginAssemblies.find((candidate) => candidate.id === type.assemblyId);
+	const pluginTypeById = (id) => pluginTypes.find((candidate) => candidate.id === id);
+	const pluginAssemblyById = (id) => pluginAssemblies.find((candidate) => candidate.id === id);
+	const seedImage = (index, type, columns) => ({
+		id: guid(4400 + index),
+		type,
+		name: type,
+		entityAlias: type,
+		columns,
+		messagePropertyName: "Target",
+	});
+	const seedStep = (index, pluginTypeId, message, table, stage, overrides = {}) => {
+		const type = pluginTypeById(pluginTypeId);
+		const isManaged = pluginAssemblyById(type.assemblyId).isManaged;
 		return {
-			id: guid(4000 + i),
-			name: `${type.name}: ${stepMessages[i % 4]} of ${stepEntities[i % 3]}`,
-			stage: [10, 20, 40][i % 3],
-			mode: i % 5 === 0 ? 1 : 0,
-			rank: 1 + (i % 3),
-			enabled: i % 4 !== 3,
-			isManaged: i % 2 === 0,
-			filteringAttributes: i % 2 ? "name,telephone1" : null,
+			id: guid(4000 + index),
+			name: `${type.name}: ${message} of ${table}`,
+			pluginTypeId,
+			message,
+			table,
+			stage,
+			mode: 0,
+			executionOrder: 1,
+			enabled: true,
+			isManaged,
+			filteringColumns: [],
 			description: null,
+			runAsUser: null,
 			asyncAutoDelete: false,
-			messageName: stepMessages[i % 4],
-			primaryEntity: stepEntities[i % 3],
+			unsecureConfiguration: null,
+			secureConfiguration: null,
+			hasActiveLayer: !isManaged,
+			images: [],
+			...overrides,
+		};
+	};
+	const ERP_CONFIGURATION = '{"endpoint":"erp-dev"}';
+	const pluginSteps = [
+		seedStep(0, guid(4200), "Create", "account", 10),
+		seedStep(1, guid(4201), "Update", "contact", 40, { filteringColumns: ["emailaddress1", "telephone1"] }),
+		seedStep(2, guid(4204), "Update", "account", 20, {
+			filteringColumns: ["creditlimit", "creditonhold"],
+			description: "Stops an update that takes the account over its credit limit.",
+			images: [seedImage(0, "PreImage", ["creditlimit", "creditonhold", "name"])],
+		}),
+		seedStep(3, guid(4204), "Create", "account", 20),
+		seedStep(4, guid(4205), "Create", "account", 40, {
+			mode: 1,
+			asyncAutoDelete: true,
+			unsecureConfiguration: ERP_CONFIGURATION,
+			secureConfiguration: { id: guid(4601), value: null },
+		}),
+		seedStep(5, guid(4205), "Update", "account", 40, {
+			mode: 1,
+			asyncAutoDelete: true,
+			filteringColumns: ["name", "creditlimit", "primarycontactid"],
+			unsecureConfiguration: ERP_CONFIGURATION,
+			secureConfiguration: { id: guid(4600), value: '{"erpKey":"harness-only"}' },
+			images: [seedImage(1, "PreImage", ["name", "creditlimit"]), seedImage(2, "PostImage", [])],
+		}),
+		seedStep(6, guid(4206), "Update", "account", 40, { executionOrder: 2, enabled: false }),
+		seedStep(7, guid(4206), "Update", "account", 40, { mode: 1, executionOrder: 2, filteringColumns: ["name", "ownerid"] }),
+		seedStep(8, guid(4207), "Update", "salesorder", 20, {
+			name: "Recalculate order totals when the discount changes",
+			filteringColumns: ["discountpercentage"],
+		}),
+		seedStep(9, guid(4208), "Win", "opportunity", 40, { runAsUser: { id: guid(4500), name: "Integration Service" } }),
+		seedStep(10, guid(4208), "Update", "opportunity", 40, { mode: 1, enabled: false, filteringColumns: ["estimatedvalue"] }),
+		seedStep(11, guid(4203), "Create", "salesorder", 40, { mode: 1 }),
+		seedStep(12, guid(4203), "Update", "salesorder", 40, { mode: 1, filteringColumns: ["totalamount", "statecode"], hasActiveLayer: true }),
+		seedStep(13, guid(4203), "Delete", "salesorder", 10),
+	];
+	const toLegacyStep = (step) => {
+		const type = pluginTypeById(step.pluginTypeId);
+		const assembly = pluginAssemblyById(type.assemblyId);
+		return {
+			id: step.id,
+			name: step.name,
+			stage: step.stage,
+			mode: step.mode,
+			rank: step.executionOrder,
+			enabled: step.enabled,
+			isManaged: step.isManaged,
+			filteringAttributes: step.filteringColumns.length > 0 ? step.filteringColumns.join(",") : null,
+			description: step.description,
+			asyncAutoDelete: step.asyncAutoDelete,
+			messageName: step.message,
+			primaryEntity: step.table,
 			pluginTypeId: type.id,
 			pluginTypeName: type.name,
 			pluginTypeFriendlyName: null,
@@ -557,7 +642,77 @@
 			assemblyName: assembly.name,
 			assemblyVersion: assembly.version,
 		};
+	};
+	const toRegistrationStep = (step) => ({
+		id: step.id,
+		name: step.name,
+		pluginTypeId: step.pluginTypeId,
+		pluginTypeName: pluginTypeById(step.pluginTypeId).name,
+		message: step.message,
+		table: step.table,
+		stage: step.stage,
+		mode: step.mode,
+		executionOrder: step.executionOrder,
+		enabled: step.enabled,
+		isManaged: step.isManaged,
+		filteringColumns: [...step.filteringColumns],
+		description: step.description,
+		runAsUser: step.runAsUser ? { ...step.runAsUser } : null,
+		asyncAutoDelete: step.asyncAutoDelete,
+		unsecureConfiguration: step.unsecureConfiguration,
+		hasSecureConfiguration: step.secureConfiguration !== null,
+		images: step.images.map((image) => ({ ...image, columns: [...image.columns] })),
 	});
+	const toSecureConfiguration = (step) => {
+		if (!step.secureConfiguration) {
+			return { state: "none" };
+		}
+		const { id, value } = step.secureConfiguration;
+		return value === null ? { state: "unreadable", id } : { state: "readable", id, value };
+	};
+	const composeRegistration = () => ({
+		packages: pluginPackages.map((pkg) => ({
+			id: pkg.id,
+			name: pkg.name,
+			uniqueName: pkg.uniqueName,
+			version: pkg.version,
+			isManaged: pkg.isManaged,
+			modifiedOn: pkg.modifiedOn,
+			modifiedBy: pkg.modifiedBy,
+		})),
+		assemblies: pluginAssemblies.map((assembly) => ({
+			id: assembly.id,
+			packageId: assembly.packageId,
+			name: assembly.name,
+			version: assembly.version,
+			isManaged: assembly.isManaged,
+			modifiedOn: assembly.modifiedOn,
+		})),
+		pluginTypes: pluginTypes.map((type) => ({
+			id: type.id,
+			assemblyId: type.assemblyId,
+			typeName: type.name,
+			isWorkflowActivity: type.isWorkflowActivity,
+			isManaged: pluginAssemblyById(type.assemblyId).isManaged,
+		})),
+		steps: pluginSteps.map(toRegistrationStep),
+	});
+	const registrationComponent = (id) => {
+		const pkg = pluginPackages.find((candidate) => candidate.id === id);
+		if (pkg) {
+			return { componentName: "PluginPackage", name: pkg.name, layers: pkg.layers };
+		}
+		const assembly = pluginAssemblyById(id);
+		if (assembly) {
+			return { componentName: "PluginAssembly", name: assembly.name, layers: layersOf(assembly.isManaged, !assembly.isManaged) };
+		}
+		const step = pluginSteps.find((candidate) => candidate.id === id);
+		return step ? { componentName: "SDKMessageProcessingStep", name: step.name, layers: layersOf(step.isManaged, step.hasActiveLayer) } : null;
+	};
+	const registrationLayers = (id, componentName) => {
+		const component = registrationComponent(id);
+		return component && component.componentName === componentName ? component : null;
+	};
 	const composePackages = () =>
 		pluginPackages.map((pkg) => ({
 			id: pkg.id,
@@ -602,10 +757,12 @@
 		plugintypeid: type.id,
 		typename: type.name,
 		friendlyname: type.name.includes("Contact") ? "{9931d7aa-6062-4c4c-bfc8-ecd0302e164c}" : null,
+		isworkflowactivity: type.isWorkflowActivity,
+		ismanaged: pluginAssemblyById(type.assemblyId).isManaged,
 		_pluginassemblyid_value: type.assemblyId,
 	});
-	const toLayerRecord = (pkg, layer) => ({
-		msdyn_name: pkg.name,
+	const toLayerRecord = (component, layer) => ({
+		msdyn_name: component.name,
 		msdyn_solutionname: layer.solutionName,
 		msdyn_publishername: layer.publisherName,
 		msdyn_order: layer.order,
@@ -617,31 +774,62 @@
 		pluginassemblyid: assembly.id,
 		name: assembly.name,
 		version: assembly.version,
+		ismanaged: assembly.isManaged,
+		modifiedon: assembly.modifiedOn,
 		_packageid_value: assembly.packageId ?? null,
 	});
-	const toStepRecord = (step) => ({
-		sdkmessageprocessingstepid: step.id,
-		name: step.name,
-		stage: step.stage,
-		mode: step.mode,
-		rank: step.rank,
-		statecode: step.enabled ? 0 : 1,
-		statuscode: step.enabled ? 1 : 2,
-		ismanaged: step.isManaged,
-		filteringattributes: step.filteringAttributes,
-		description: step.description,
-		asyncautodelete: step.asyncAutoDelete,
-		_plugintypeid_value: step.pluginTypeId,
-		plugintypeid: {
-			plugintypeid: step.pluginTypeId,
-			typename: step.pluginTypeName,
-			friendlyname: step.pluginTypeName.includes("Contact") ? "{9931d7aa-6062-4c4c-bfc8-ecd0302e164c}" : null,
-			name: step.pluginTypeName,
-			_pluginassemblyid_value: step.assemblyId,
-		},
-		sdkmessageid: { name: step.messageName },
-		sdkmessagefilterid: { primaryobjecttypecode: step.primaryEntity },
-	});
+	const toStepRecord = (step) => {
+		const type = pluginTypeById(step.pluginTypeId);
+		return {
+			sdkmessageprocessingstepid: step.id,
+			name: step.name,
+			stage: step.stage,
+			mode: step.mode,
+			rank: step.executionOrder,
+			statecode: step.enabled ? 0 : 1,
+			statuscode: step.enabled ? 1 : 2,
+			ismanaged: step.isManaged,
+			filteringattributes: step.filteringColumns.length > 0 ? step.filteringColumns.join(",") : null,
+			description: step.description,
+			asyncautodelete: step.asyncAutoDelete,
+			configuration: step.unsecureConfiguration,
+			_eventhandler_value: type.id,
+			_plugintypeid_value: type.id,
+			_impersonatinguserid_value: step.runAsUser ? step.runAsUser.id : null,
+			...(step.runAsUser ? { "_impersonatinguserid_value@OData.Community.Display.V1.FormattedValue": step.runAsUser.name } : {}),
+			_sdkmessageprocessingstepsecureconfigid_value: step.secureConfiguration ? step.secureConfiguration.id : null,
+			plugintypeid: {
+				plugintypeid: type.id,
+				typename: type.name,
+				friendlyname: type.name.includes("Contact") ? "{9931d7aa-6062-4c4c-bfc8-ecd0302e164c}" : null,
+				name: type.name,
+				_pluginassemblyid_value: type.assemblyId,
+			},
+			sdkmessageid: { name: step.message },
+			sdkmessagefilterid: step.table ? { primaryobjecttypecode: step.table } : null,
+		};
+	};
+	const stepRecords = (includeHidden) => {
+		const records = pluginSteps.map(toStepRecord);
+		return includeHidden
+			? [...records, { ...toStepRecord(pluginSteps[0]), sdkmessageprocessingstepid: guid(4099), name: "A step the platform hides" }]
+			: records;
+	};
+	const IMAGE_TYPE_CODES = { PreImage: 0, PostImage: 1, Both: 2 };
+	const imageRecords = (stepId) =>
+		pluginSteps
+			.filter((step) => !stepId || step.id === stepId)
+			.flatMap((step) =>
+				step.images.map((image) => ({
+					sdkmessageprocessingstepimageid: image.id,
+					imagetype: IMAGE_TYPE_CODES[image.type],
+					name: image.name,
+					entityalias: image.entityAlias,
+					attributes: image.columns.length > 0 ? image.columns.join(",") : null,
+					messagepropertyname: image.messagePropertyName,
+					_sdkmessageprocessingstepid_value: step.id,
+				}))
+			);
 
 	const transportEntities = [
 		{
@@ -1942,21 +2130,24 @@
 		"investigate.getTableAutomation": (args) => ({
 			entityLogicalName: args.entityLogicalName,
 			items: [
-				...pluginSteps.slice(0, 2).map((step) => ({
-					id: step.id,
-					name: step.name,
-					kind: "plugin",
-					messages: [step.messageName],
-					stage: step.stage,
-					stageLabel: { 10: "Pre-validation", 20: "Pre-operation", 40: "Post-operation" }[step.stage] ?? null,
-					mode: step.mode === 1 ? "async" : "sync",
-					rank: step.rank,
-					enabled: step.enabled,
-					isManaged: step.isManaged,
-					filteringAttributes: step.filteringAttributes ? step.filteringAttributes.split(",") : [],
-					owner: step.pluginTypeName,
-					description: null,
-				})),
+				...pluginSteps
+					.slice(0, 2)
+					.map(toLegacyStep)
+					.map((step) => ({
+						id: step.id,
+						name: step.name,
+						kind: "plugin",
+						messages: [step.messageName],
+						stage: step.stage,
+						stageLabel: { 10: "Pre-validation", 20: "Pre-operation", 40: "Post-operation" }[step.stage] ?? null,
+						mode: step.mode === 1 ? "async" : "sync",
+						rank: step.rank,
+						enabled: step.enabled,
+						isManaged: step.isManaged,
+						filteringAttributes: step.filteringAttributes ? step.filteringAttributes.split(",") : [],
+						owner: step.pluginTypeName,
+						description: null,
+					})),
 				{
 					id: guid(912),
 					name: "Notify owner on status change",
@@ -2760,10 +2951,10 @@
 			}
 			return undefined;
 		},
-		"pluginSteps.getSteps": () => pluginSteps.map((step) => ({ ...step })),
+		"pluginSteps.getSteps": () => pluginSteps.map(toLegacyStep),
 		"pluginSteps.get": (args) => {
 			const step = pluginSteps.find((candidate) => candidate.id === args.id);
-			return step ? { ...step } : null;
+			return step ? toLegacyStep(step) : null;
 		},
 		"pluginSteps.setState": (args) => {
 			args.ids.forEach((id) => {
@@ -2791,6 +2982,23 @@
 				componentName: pkg ? pkg.name : null,
 				layers: pkg ? pkg.layers.map((layer) => ({ ...layer })) : [],
 				hasUnmanagedLayer: pkg ? pkg.layers.some((layer) => !layer.isManaged) : false,
+				unavailable: null,
+			};
+		},
+		"pluginRegistration.getRegistration": () => composeRegistration(),
+		"pluginRegistration.getStep": (args) => {
+			const step = pluginSteps.find((candidate) => candidate.id === args.id);
+			return step ? { ...toRegistrationStep(step), secureConfiguration: toSecureConfiguration(step) } : null;
+		},
+		"pluginRegistration.getLayers": (args) => {
+			const component = registrationLayers(args.id, args.componentName);
+			const layers = component ? component.layers.map((layer) => ({ ...layer })) : [];
+			return {
+				componentId: args.id,
+				solutionComponentName: args.componentName,
+				componentName: component ? component.name : null,
+				layers,
+				hasUnmanagedLayer: layers.some((layer) => !layer.isManaged),
 				unavailable: null,
 			};
 		},

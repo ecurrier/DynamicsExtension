@@ -1,0 +1,60 @@
+import { describe, expect, it, vi } from "vitest";
+
+import { createGateway } from "@/shared/connections";
+import { type Environment } from "@/shared/storage";
+import { REGISTRATION_COMPONENT_NAMES } from "@/shared/types";
+import { createFakeHttp } from "@/test/fakeHttp";
+
+import { pluginRegistrationGateway } from "./usePluginRegistrationGateway";
+
+const fake = vi.hoisted(() => ({ http: null as unknown }));
+
+const mocks = vi.hoisted(() => ({
+	invoke: vi.fn(async () => null),
+	getEnvironmentHttp: vi.fn(async () => fake.http),
+}));
+
+vi.mock("@/messaging/client", async (importOriginal) => ({
+	...(await importOriginal<Record<string, unknown>>()),
+	invoke: mocks.invoke,
+}));
+
+vi.mock("@/shared/connections/environmentHttp", () => ({ getEnvironmentHttp: mocks.getEnvironmentHttp }));
+
+const environment: Environment = {
+	id: "env-1",
+	name: "Dev",
+	environmentType: "Commercial",
+	modelDrivenAppUrl: "https://org.crm.dynamics.com/",
+	powerPagesUrl: "",
+	environmentId: "",
+	notes: "",
+	servicePrincipalId: null,
+	alert: null,
+};
+
+const STEP = "11111111-1111-4111-8111-111111111111";
+const LAYERS = { id: STEP, componentName: REGISTRATION_COMPONENT_NAMES.step };
+
+describe("pluginRegistrationGateway", () => {
+	it("sends every operation to the page as a command of the pluginRegistration namespace", async () => {
+		const gateway = createGateway(pluginRegistrationGateway, { kind: "page", tabId: 4, ready: true });
+		await gateway.ops.getRegistration();
+		await gateway.ops.getStep({ id: STEP });
+		await gateway.ops.getLayers(LAYERS);
+		expect(mocks.invoke).toHaveBeenNthCalledWith(1, 4, "pluginRegistration.getRegistration", undefined, { timeoutMs: 90_000 });
+		expect(mocks.invoke).toHaveBeenNthCalledWith(2, 4, "pluginRegistration.getStep", { id: STEP }, { timeoutMs: undefined });
+		expect(mocks.invoke).toHaveBeenNthCalledWith(3, 4, "pluginRegistration.getLayers", LAYERS, { timeoutMs: undefined });
+		expect(gateway.key("getRegistration")).toEqual(["page", 4, "pluginRegistration.getRegistration", null]);
+	});
+
+	it("reads the Registration over the Environment's own http", async () => {
+		const { http, calls } = createFakeHttp({ "?": { value: [] } });
+		fake.http = http;
+		const gateway = createGateway(pluginRegistrationGateway, { kind: "environment", environment });
+		await expect(gateway.ops.getRegistration()).resolves.toEqual({ packages: [], assemblies: [], pluginTypes: [], steps: [] });
+		expect(mocks.getEnvironmentHttp).toHaveBeenCalledWith(environment, { timeoutMs: 90_000 });
+		expect(calls).toHaveLength(5);
+		expect(gateway.key("getStep", { id: STEP })).toEqual(["connection", "env-1", "pluginRegistration.getStep", { id: STEP }]);
+	});
+});

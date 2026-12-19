@@ -13,6 +13,7 @@ export * from "./impersonationRule";
 export * from "./investigate";
 export * from "./lookupTargets";
 export * from "./pluginPackages";
+export * from "./pluginRegistration";
 export * from "./pluginSteps";
 export * from "./paging";
 export * from "./privileges";

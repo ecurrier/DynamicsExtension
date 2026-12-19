@@ -55,6 +55,9 @@ import {
 	type RecordSearchRequest,
 	type RecordSearchResult,
 	type RecordSnapshot,
+	type Registration,
+	type RegistrationLayersRequest,
+	type RegistrationStepDetails,
 	type RestoreFormStateRequest,
 	type RestoreFormStateResult,
 	type RetrievePageRequest,
@@ -162,6 +165,9 @@ export interface CommandMap {
 	"pluginPackages.get": { args: { id: string }; result: PluginPackage | null; kind: "query" };
 	"pluginPackages.update": { args: PluginPackageUpdate; result: PluginPackageUpdateResult; kind: "mutation" };
 	"pluginPackages.getLayers": { args: { id: string }; result: SolutionLayers; kind: "query" };
+	"pluginRegistration.getRegistration": { args: void; result: Registration; kind: "query" };
+	"pluginRegistration.getStep": { args: { id: string }; result: RegistrationStepDetails | null; kind: "query" };
+	"pluginRegistration.getLayers": { args: RegistrationLayersRequest; result: SolutionLayers; kind: "query" };
 	"transport.listEntities": { args: void; result: EntitySummary[]; kind: "query" };
 	"transport.listViews": { args: { entityLogicalName: string }; result: SavedView[]; kind: "query" };
 	"transport.getEntityMetadata": { args: { logicalName: string }; result: TransportEntityMetadata; kind: "query" };

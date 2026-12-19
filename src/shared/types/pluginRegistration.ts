@@ -97,6 +97,25 @@ export interface Registration {
 	steps: RegistrationStep[];
 }
 
+export type StepSecureConfiguration = { state: "none" } | { state: "readable"; id: string; value: string } | { state: "unreadable"; id: string };
+
+export interface RegistrationStepDetails extends RegistrationStep {
+	secureConfiguration: StepSecureConfiguration;
+}
+
+export const REGISTRATION_COMPONENT_NAMES = {
+	package: "PluginPackage",
+	assembly: "PluginAssembly",
+	step: "SDKMessageProcessingStep",
+} as const;
+
+export type RegistrationComponentName = (typeof REGISTRATION_COMPONENT_NAMES)[keyof typeof REGISTRATION_COMPONENT_NAMES];
+
+export interface RegistrationLayersRequest {
+	id: string;
+	componentName: RegistrationComponentName;
+}
+
 export type RegistrationGrouping = "assembly" | "table" | "message";
 
 export type RegistrationGroupSubject =

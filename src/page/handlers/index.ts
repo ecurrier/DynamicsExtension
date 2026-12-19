@@ -8,6 +8,7 @@ import { formsHandlers } from "./forms";
 import { globalHandlers } from "./global";
 import { investigateHandlers } from "./investigate";
 import { pluginPackagesHandlers } from "./pluginPackages";
+import { pluginRegistrationHandlers } from "./pluginRegistration";
 import { pluginStepsHandlers } from "./pluginSteps";
 import { queryHandlers } from "./query";
 import { schemaHandlers } from "./schema";
@@ -31,6 +32,7 @@ export const handlers: HandlerMap = {
 	...environmentVariablesHandlers,
 	...pluginStepsHandlers,
 	...pluginPackagesHandlers,
+	...pluginRegistrationHandlers,
 	...alertHandlers,
 	...transportHandlers,
 	...investigateHandlers,

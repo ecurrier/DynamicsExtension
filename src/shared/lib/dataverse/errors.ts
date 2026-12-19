@@ -10,10 +10,14 @@ export class DataverseOperationError extends Error {
 	}
 }
 
-export const isNotFoundError = (error: unknown): boolean => {
+const hasHttpStatus = (error: unknown, statuses: readonly number[]): boolean => {
 	if (typeof error !== "object" || error === null) {
 		return false;
 	}
 	const candidate = error as { status?: unknown; details?: { status?: unknown } };
-	return candidate.status === 404 || candidate.details?.status === 404;
+	return statuses.some((status) => candidate.status === status || candidate.details?.status === status);
 };
+
+export const isNotFoundError = (error: unknown): boolean => hasHttpStatus(error, [404]);
+
+export const isAccessDeniedError = (error: unknown): boolean => hasHttpStatus(error, [401, 403]);
