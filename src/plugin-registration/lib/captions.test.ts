@@ -19,6 +19,7 @@ import {
 	stepLabel,
 	stepStateText,
 	stepTitle,
+	stepWarningLabel,
 	tableNamesFrom,
 } from "./captions";
 
@@ -179,6 +180,16 @@ describe("step rows", () => {
 		);
 		expect(stepLabel({ ...step, images: [registrationImage("i1")] }, "message")).toBe(
 			"AuditWriter, execution order 2, PostOperation, Asynchronous, Enabled, 1 Image"
+		);
+	});
+
+	it("says in the label that a step has a warning, and which", () => {
+		expect(stepWarningLabel([])).toBeNull();
+		expect(stepLabel(step, "assembly", ["imageWithAllColumns"])).toBe(
+			"Update of account, PostOperation, Asynchronous, Warning: An Image carries every Column., Enabled"
+		);
+		expect(stepLabel({ ...step, isManaged: true }, "table", ["updateWithoutFilteringColumns", "duplicateStep"])).toBe(
+			"AuditWriter, execution order 2, PostOperation, Asynchronous, Warning: This Update step has no filtering Columns. It runs on every update of the Table. The same Plug-in Type is registered more than once on this message, Table and stage., Managed, Enabled"
 		);
 	});
 });

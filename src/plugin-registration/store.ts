@@ -2,22 +2,30 @@ import { createContext, useContext } from "react";
 import { createStore, type StoreApi, useStore } from "zustand";
 
 import { type ConnectionTarget } from "@/shared/connections";
-import { type RegistrationGrouping } from "@/shared/types";
+import { NO_STEP_FILTERS } from "@/shared/lib/pluginRegistration";
+import { type RegistrationGrouping, type StepFilters } from "@/shared/types";
 
-import { isSearching, isStepKey } from "./lib";
+import { isNarrowed, isStepKey, type StepStateRun } from "./lib";
 
 export interface PluginRegistrationState {
 	connection: ConnectionTarget;
 	grouping: RegistrationGrouping;
 	search: string;
+	filters: StepFilters;
 	expanded: ReadonlySet<string>;
-	closedInSearch: ReadonlySet<string>;
+	closedWhileNarrowed: ReadonlySet<string>;
+	writingSteps: ReadonlySet<string>;
+	stepStateRun: StepStateRun | null;
 	setConnection: (connection: ConnectionTarget) => void;
 	setGrouping: (grouping: RegistrationGrouping) => void;
 	setSearch: (search: string) => void;
+	setFilters: (filters: StepFilters) => void;
 	setOpen: (key: string, open: boolean) => void;
 	expandAll: (keys: readonly string[]) => void;
 	collapseAll: (groupKeys: readonly string[]) => void;
+	setStepWriting: (stepId: string, writing: boolean) => void;
+	openStepStateRun: (run: StepStateRun) => void;
+	closeStepStateRun: () => void;
 }
 
 export interface PluginRegistrationInit {
@@ -45,19 +53,26 @@ export const createPluginRegistrationStore = ({ connection, grouping }: PluginRe
 		connection,
 		grouping,
 		search: "",
+		filters: NO_STEP_FILTERS,
 		expanded: NOTHING,
-		closedInSearch: NOTHING,
-		setConnection: (next) => set({ connection: next, expanded: NOTHING, closedInSearch: NOTHING }),
+		closedWhileNarrowed: NOTHING,
+		writingSteps: NOTHING,
+		stepStateRun: null,
+		setConnection: (next) => set({ connection: next, expanded: NOTHING, closedWhileNarrowed: NOTHING, writingSteps: NOTHING, stepStateRun: null }),
 		setGrouping: (next) => set({ grouping: next }),
-		setSearch: (search) => set({ search, closedInSearch: NOTHING }),
+		setSearch: (search) => set({ search, closedWhileNarrowed: NOTHING }),
+		setFilters: (filters) => set({ filters, closedWhileNarrowed: NOTHING }),
 		setOpen: (key, open) =>
 			set((state) =>
-				isSearching(state.search) && !isStepKey(key)
-					? { closedInSearch: withKey(state.closedInSearch, key, !open) }
+				isNarrowed(state) && !isStepKey(key)
+					? { closedWhileNarrowed: withKey(state.closedWhileNarrowed, key, !open) }
 					: { expanded: withKey(state.expanded, key, open) }
 			),
-		expandAll: (keys) => set((state) => ({ expanded: new Set([...state.expanded, ...keys]), closedInSearch: NOTHING })),
-		collapseAll: (groupKeys) => set((state) => ({ expanded: NOTHING, closedInSearch: isSearching(state.search) ? new Set(groupKeys) : NOTHING })),
+		expandAll: (keys) => set((state) => ({ expanded: new Set([...state.expanded, ...keys]), closedWhileNarrowed: NOTHING })),
+		collapseAll: (groupKeys) => set((state) => ({ expanded: NOTHING, closedWhileNarrowed: isNarrowed(state) ? new Set(groupKeys) : NOTHING })),
+		setStepWriting: (stepId, writing) => set((state) => ({ writingSteps: withKey(state.writingSteps, stepId, writing) })),
+		openStepStateRun: (run) => set({ stepStateRun: run }),
+		closeStepStateRun: () => set({ stepStateRun: null }),
 	}));
 
 export const PluginRegistrationStoreContext = createContext<StoreApi<PluginRegistrationState> | null>(null);

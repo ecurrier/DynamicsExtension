@@ -11,6 +11,9 @@ import {
 	type RegistrationStepDetails,
 	type SolutionLayers,
 	type StepSecureConfiguration,
+	type StepStateChange,
+	type StepStateFailure,
+	type StepStateResult,
 } from "@/shared/types";
 
 import { isAccessDeniedError, isNotFoundError } from "./errors";
@@ -18,6 +21,8 @@ import { requireGuid } from "./guards";
 import { type DataverseHttp } from "./http";
 import { getAllPages } from "./paging";
 import { solutionLayerOperations } from "./solutionLayers";
+import { chunk } from "../chunk";
+import { describeError } from "../errors";
 import { normalizeGuid } from "../guid";
 
 const FORMATTED_VALUE = "@OData.Community.Display.V1.FormattedValue";
@@ -62,6 +67,10 @@ const IMAGE_SELECT = [
 ].join(",");
 
 const IMAGES_PATH = `sdkmessageprocessingstepimages?$select=${IMAGE_SELECT}`;
+
+const STEP_ENABLED = { statecode: 0, statuscode: 1 };
+const STEP_DISABLED = { statecode: 1, statuscode: 2 };
+const STATE_CONCURRENCY = 4;
 
 interface PackageRecord {
 	pluginpackageid: string;
@@ -283,6 +292,7 @@ export interface PluginRegistrationOperations {
 	getRegistration: () => Promise<Registration>;
 	getStep: (request: { id: string }) => Promise<RegistrationStepDetails | null>;
 	getLayers: (request: RegistrationLayersRequest) => Promise<SolutionLayers>;
+	setStepState: (change: StepStateChange) => Promise<StepStateResult>;
 }
 
 export const pluginRegistrationOperations = (http: DataverseHttp): PluginRegistrationOperations => ({
@@ -321,4 +331,19 @@ export const pluginRegistrationOperations = (http: DataverseHttp): PluginRegistr
 		return { ...toStep(record, pluginType, images.rows.map(toImage)), secureConfiguration };
 	},
 	getLayers: ({ id, componentName }) => solutionLayerOperations(http).getSolutionLayers({ componentId: id, solutionComponentName: componentName }),
+	setStepState: async ({ ids, enabled }) => {
+		const stepIds = ids.map((id) => requireGuid(id, "Step"));
+		const body = enabled ? STEP_ENABLED : STEP_DISABLED;
+		const failed: StepStateFailure[] = [];
+		for (const group of chunk(stepIds, STATE_CONCURRENCY)) {
+			const results = await Promise.allSettled(group.map((id) => http.patch(`sdkmessageprocessingsteps(${id})`, body)));
+			results.forEach((result, index) => {
+				const id = group[index];
+				if (result.status === "rejected" && id !== undefined) {
+					failed.push({ id, message: describeError(result.reason) });
+				}
+			});
+		}
+		return { updated: stepIds.length - failed.length, failed };
+	},
 });

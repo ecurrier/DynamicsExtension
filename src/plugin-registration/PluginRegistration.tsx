@@ -1,14 +1,15 @@
 import { makeStyles, Spinner, tokens } from "@fluentui/react-components";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import { useConnectableEnvironments } from "@/modules/settings";
-import { EmptyState, FailureBanner } from "@/shared/components";
+import { BulkRunDialog, EmptyState, FailureBanner } from "@/shared/components";
 import { type ConnectionTarget, requestEnvironmentAccess } from "@/shared/connections";
 import { useAsyncAction } from "@/shared/hooks";
 import { registrationGroupingItem, useStorageItem, useStorageMutation } from "@/shared/storage";
 import { type PluginRegistrationLaunch, type RegistrationGrouping } from "@/shared/types";
 
-import { usePluginRegistrationGateway, useRegistration, useTableNames } from "./hooks";
+import { type RegistrationActions, RegistrationActionsContext } from "./actions";
+import { usePluginRegistrationGateway, useRegistration, useStepState, useTableNames } from "./hooks";
 import { toGrouping } from "./lib";
 import { PluginRegistrationHeader } from "./PluginRegistrationHeader";
 import { RegistrationBody } from "./RegistrationBody";
@@ -62,6 +63,10 @@ const PluginRegistrationWorkspace = ({ hosted }: PluginRegistrationWorkspaceProp
 	const registration = useRegistration(gateway);
 	const tableNames = useTableNames(connection);
 	const connect = useAsyncAction("Cannot change the Connection");
+	const stepStateRun = usePluginRegistration((state) => state.stepStateRun);
+	const closeStepStateRun = usePluginRegistration((state) => state.closeStepStateRun);
+	const { toggleStep, setGroupStepState, execute, onFinished } = useStepState(gateway);
+	const actions = useMemo<RegistrationActions>(() => ({ toggleStep, setGroupStepState }), [toggleStep, setGroupStepState]);
 	const environmentMissing = connection.kind === "environment" && !environmentsLoading && !byId[connection.environmentId];
 
 	const onConnectionChange = (target: ConnectionTarget) =>
@@ -95,9 +100,18 @@ const PluginRegistrationWorkspace = ({ hosted }: PluginRegistrationWorkspaceProp
 			</div>
 			<main className={styles.scroller}>
 				<div className={styles.column}>
-					<RegistrationBody gateway={gateway} registration={registration} tableNames={tableNames} environmentMissing={environmentMissing} />
+					<RegistrationActionsContext.Provider value={actions}>
+						<RegistrationBody gateway={gateway} registration={registration} tableNames={tableNames} environmentMissing={environmentMissing} />
+					</RegistrationActionsContext.Provider>
 				</div>
 			</main>
+			<BulkRunDialog
+				plan={stepStateRun?.plan ?? null}
+				warning={stepStateRun?.warning}
+				execute={execute}
+				onFinished={onFinished}
+				onClose={closeStepStateRun}
+			/>
 		</div>
 	);
 };

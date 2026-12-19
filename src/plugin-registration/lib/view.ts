@@ -1,5 +1,7 @@
-import { groupRegistration, stepMatches } from "@/shared/lib/pluginRegistration";
-import { type Registration, type RegistrationGroup, type RegistrationGrouping, type RegistrationStep } from "@/shared/types";
+import { groupRegistration, stepMatches, stepPassesFilters } from "@/shared/lib/pluginRegistration";
+import { type Registration, type RegistrationGroup, type RegistrationGrouping, type RegistrationStep, type StepFilters } from "@/shared/types";
+
+import { isFiltering } from "./filters";
 
 const STEP_KEY_PREFIX = "step:";
 
@@ -15,17 +17,19 @@ export type StepsById = ReadonlyMap<string, RegistrationStep>;
 
 export interface RegistrationView {
 	groups: RegistrationGroup[];
-	searching: boolean;
+	narrowed: boolean;
 	stepCount: number;
 }
 
 export interface Expansion {
 	expanded: ReadonlySet<string>;
-	closedInSearch: ReadonlySet<string>;
-	searching: boolean;
+	closedWhileNarrowed: ReadonlySet<string>;
+	narrowed: boolean;
 }
 
 export const isSearching = (search: string): boolean => search.trim() !== "";
+
+export const isNarrowed = ({ search, filters }: { search: string; filters: StepFilters }): boolean => isSearching(search) || isFiltering(filters);
 
 export const isEmptyRegistration = (registration: Registration): boolean =>
 	registration.packages.length === 0 && registration.assemblies.length === 0 && registration.pluginTypes.length === 0 && registration.steps.length === 0;
@@ -35,20 +39,28 @@ export const stepsById = (registration: Registration): StepsById => new Map(regi
 const withSteps = (groups: readonly RegistrationGroup[]): RegistrationGroup[] =>
 	groups.filter((group) => group.stepCount > 0).map((group) => ({ ...group, groups: withSteps(group.groups) }));
 
+const narrowedSteps = ({ registration, search, filters }: { registration: Registration; search: string; filters: StepFilters }): RegistrationStep[] => {
+	const searching = isSearching(search);
+	const filtering = isFiltering(filters);
+	return registration.steps.filter((step) => (!searching || stepMatches(step, search)) && (!filtering || stepPassesFilters({ step, filters, registration })));
+};
+
 export const registrationView = ({
 	registration,
 	grouping,
 	search,
+	filters,
 }: {
 	registration: Registration;
 	grouping: RegistrationGrouping;
 	search: string;
+	filters: StepFilters;
 }): RegistrationView => {
-	const searching = isSearching(search);
-	const narrowed = searching ? { ...registration, steps: registration.steps.filter((step) => stepMatches(step, search)) } : registration;
-	const grouped = groupRegistration(narrowed, grouping);
-	const groups = searching ? withSteps(grouped) : grouped;
-	return { groups, searching, stepCount: groups.reduce((count, group) => count + group.stepCount, 0) };
+	const narrowed = isNarrowed({ search, filters });
+	const shown = narrowed ? { ...registration, steps: narrowedSteps({ registration, search, filters }) } : registration;
+	const grouped = groupRegistration(shown, grouping);
+	const groups = narrowed ? withSteps(grouped) : grouped;
+	return { groups, narrowed, stepCount: groups.reduce((count, group) => count + group.stepCount, 0) };
 };
 
 export const groupIsExpandable = (group: RegistrationGroup): boolean => group.groups.length > 0 || group.stepIds.length > 0;
@@ -69,8 +81,8 @@ export const expandableKeys = (groups: readonly RegistrationGroup[], steps: Step
 	...expandableStepKeys(groups, steps),
 ];
 
-export const isOpen = (key: string, { expanded, closedInSearch, searching }: Expansion): boolean =>
-	searching && !isStepKey(key) ? !closedInSearch.has(key) : expanded.has(key);
+export const isOpen = (key: string, { expanded, closedWhileNarrowed, narrowed }: Expansion): boolean =>
+	narrowed && !isStepKey(key) ? !closedWhileNarrowed.has(key) : expanded.has(key);
 
 export const openKeys = (keys: readonly string[], expansion: Expansion): Set<string> => new Set(keys.filter((key) => isOpen(key, expansion)));
 

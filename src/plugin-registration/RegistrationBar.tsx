@@ -1,10 +1,23 @@
-import { Button, makeStyles, Tab, TabList, tokens } from "@fluentui/react-components";
+import { Button, makeStyles, Menu, MenuButton, MenuItemCheckbox, MenuList, MenuPopover, MenuTrigger, Tab, TabList, tokens } from "@fluentui/react-components";
+import { Filter20Regular } from "@fluentui/react-icons";
 
 import { SearchField } from "@/shared/components";
-import { type RegistrationGrouping } from "@/shared/types";
+import { type RegistrationGrouping, type StepFilters } from "@/shared/types";
 
-import { GROUPING_LABELS, GROUPINGS, toGrouping } from "./lib";
+import {
+	activeFilters,
+	filterButtonLabel,
+	filterButtonText,
+	filtersFrom,
+	GROUPING_LABELS,
+	GROUPINGS,
+	STEP_FILTER_KEYS,
+	STEP_FILTER_LABELS,
+	toGrouping,
+} from "./lib";
 import { NARROW_LIST } from "./rowStyles";
+
+const FILTERS_NAME = "filters";
 
 const useStyles = makeStyles({
 	bar: {
@@ -41,11 +54,13 @@ const useStyles = makeStyles({
 interface RegistrationBarProps {
 	grouping: RegistrationGrouping;
 	search: string;
+	filters: StepFilters;
 	anyOpen: boolean;
 	canExpand: boolean;
 	listId: string;
 	onGroupingChange: (grouping: RegistrationGrouping) => void;
 	onSearchChange: (search: string) => void;
+	onFiltersChange: (filters: StepFilters) => void;
 	onExpandAll: () => void;
 	onCollapseAll: () => void;
 }
@@ -53,11 +68,13 @@ interface RegistrationBarProps {
 export const RegistrationBar = ({
 	grouping,
 	search,
+	filters,
 	anyOpen,
 	canExpand,
 	listId,
 	onGroupingChange,
 	onSearchChange,
+	onFiltersChange,
 	onExpandAll,
 	onCollapseAll,
 }: RegistrationBarProps) => {
@@ -83,6 +100,29 @@ export const RegistrationBar = ({
 				placeholder="Search steps"
 				aria-label="Search steps by Plug-in Type, message, Table or filtering Column"
 			/>
+			<Menu
+				checkedValues={{ [FILTERS_NAME]: activeFilters(filters) }}
+				onCheckedValueChange={(_, data) => onFiltersChange(filtersFrom(data.checkedItems))}>
+				<MenuTrigger disableButtonEnhancement>
+					<MenuButton
+						appearance="subtle"
+						className={styles.toggle}
+						icon={<Filter20Regular />}
+						aria-label={filterButtonLabel(filters)}
+						aria-controls={listId}>
+						{filterButtonText(filters)}
+					</MenuButton>
+				</MenuTrigger>
+				<MenuPopover>
+					<MenuList>
+						{STEP_FILTER_KEYS.map((key) => (
+							<MenuItemCheckbox key={key} name={FILTERS_NAME} value={key}>
+								{STEP_FILTER_LABELS[key]}
+							</MenuItemCheckbox>
+						))}
+					</MenuList>
+				</MenuPopover>
+			</Menu>
 			<div className={styles.spacer} />
 			<Button
 				appearance="subtle"

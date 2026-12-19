@@ -98,3 +98,42 @@ describe("the harness seed for Plug-in Registration", () => {
 		expect(fetched.layers.map((layer) => layer.solutionName)).toEqual(solutions);
 	});
 });
+
+describe("the harness stub and route for a step's state", () => {
+	const REFUSED_STEP = "00000000-0000-4000-8000-000000004003";
+	const MISSING_STEP = "00000000-0000-4000-8000-000000004999";
+	const refusing = loadHarnessShim({ search: "?registrationFailStep=4003" });
+	const overRoutes = pluginRegistrationOperations(createDataverseHttp({ origin: "https://contoso-dev.crm.dynamics.com", fetchImpl: refusing.fetch }));
+
+	const enabledSteps = async () => {
+		const [stubbed, fetched] = await Promise.all([refusing.invoke("pluginRegistration.getRegistration", undefined), overRoutes.getRegistration()]);
+		expect(fetched).toEqual(stubbed);
+		return Object.fromEntries(fetched.steps.map((step) => [step.id, step.enabled]));
+	};
+
+	it("starts with the seeded states", async () => {
+		expect(await enabledSteps()).toMatchObject({ [UNMANAGED_STEP]: true, [MANAGED_STEP]: true, [REFUSED_STEP]: true });
+	});
+
+	it("changes the steps through the page command and refuses the stubbed one alone", async () => {
+		const result = await refusing.invoke("pluginRegistration.setStepState", { ids: [UNMANAGED_STEP, REFUSED_STEP, MANAGED_STEP], enabled: false });
+		expect(result.updated).toBe(2);
+		expect(result.failed).toEqual([{ id: REFUSED_STEP, message: expect.stringContaining("cannot be enabled or disabled") as string }]);
+		expect(await enabledSteps()).toMatchObject({ [UNMANAGED_STEP]: false, [MANAGED_STEP]: false, [REFUSED_STEP]: true });
+	});
+
+	it("answers the Web API route the same way as the page command", async () => {
+		const ids = [UNMANAGED_STEP, REFUSED_STEP, MANAGED_STEP, MISSING_STEP];
+		const fetched = await overRoutes.setStepState({ ids, enabled: true });
+		expect(await enabledSteps()).toMatchObject({ [UNMANAGED_STEP]: true, [MANAGED_STEP]: true, [REFUSED_STEP]: true });
+		const stubbed = await refusing.invoke("pluginRegistration.setStepState", { ids, enabled: true });
+		expect(fetched).toEqual(stubbed);
+		expect(fetched.updated).toBe(2);
+		expect(fetched.failed.map((failure) => failure.id)).toEqual([REFUSED_STEP, MISSING_STEP]);
+	});
+
+	it("refuses nothing without the parameter", async () => {
+		await expect(operations.setStepState({ ids: [REFUSED_STEP], enabled: false })).resolves.toEqual({ updated: 1, failed: [] });
+		await expect(shim.invoke("pluginRegistration.setStepState", { ids: [REFUSED_STEP], enabled: true })).resolves.toEqual({ updated: 1, failed: [] });
+	});
+});

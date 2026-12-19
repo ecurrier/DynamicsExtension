@@ -6,7 +6,10 @@ import {
 	type RegistrationStep,
 	STEP_MODE_LABELS,
 	STEP_STAGE_LABELS,
+	type StepWarning,
 } from "@/shared/types";
+
+import { NO_WARNINGS, stepWarningTexts } from "./warnings";
 
 export type TableNames = ReadonlyMap<string, string>;
 
@@ -134,13 +137,17 @@ const imageCountText = (count: number): string | null => {
 	return count === 1 ? "1 Image" : `${count} Images`;
 };
 
-export const stepLabel = (step: LabelledStep, grouping: RegistrationGrouping): string =>
+export const stepWarningLabel = (warnings: readonly StepWarning[]): string | null =>
+	warnings.length === 0 ? null : `Warning: ${stepWarningTexts(warnings).join(" ")}`;
+
+export const stepLabel = (step: LabelledStep, grouping: RegistrationGrouping, warnings: readonly StepWarning[] = NO_WARNINGS): string =>
 	joined(
 		[
 			stepTitle(step, grouping),
 			showsExecutionOrder(grouping) ? `execution order ${step.executionOrder}` : null,
 			stageLabel(step.stage),
 			modeLabel(step.mode),
+			stepWarningLabel(warnings),
 			step.isManaged ? "Managed" : null,
 			stepStateText(step),
 			imageCountText(step.images.length),

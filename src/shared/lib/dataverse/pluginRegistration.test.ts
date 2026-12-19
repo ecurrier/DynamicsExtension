@@ -400,6 +400,71 @@ describe("pluginRegistrationOperations.getStep", () => {
 	});
 });
 
+describe("pluginRegistrationOperations.setStepState", () => {
+	it("disables each step with one PATCH of statecode and statuscode", async () => {
+		const { http, calls } = createFakeHttp();
+		const result = await pluginRegistrationOperations(http).setStepState({ ids: [`{${STEP_UPDATE.toUpperCase()}}`, STEP_GLOBAL], enabled: false });
+		expect(result).toEqual({ updated: 2, failed: [] });
+		expect(calls).toEqual([
+			{ method: "PATCH", path: `sdkmessageprocessingsteps(${STEP_UPDATE})`, body: { statecode: 1, statuscode: 2 }, headers: undefined },
+			{ method: "PATCH", path: `sdkmessageprocessingsteps(${STEP_GLOBAL})`, body: { statecode: 1, statuscode: 2 }, headers: undefined },
+		]);
+	});
+
+	it("enables a step with the enabled statecode and statuscode", async () => {
+		const { http, calls } = createFakeHttp();
+		await pluginRegistrationOperations(http).setStepState({ ids: [STEP_UPDATE], enabled: true });
+		expect(calls.map((call) => call.body)).toEqual([{ statecode: 0, statuscode: 1 }]);
+	});
+
+	it("reports the platform's message for each step it refuses and still changes the others", async () => {
+		const refusal = JSON.stringify({ error: { code: "0x80040203", message: "This step is required by the system and cannot be disabled." } });
+		const { http, calls } = createFakeHttp({
+			[`PATCH sdkmessageprocessingsteps(${STEP_GLOBAL})`]: () => {
+				throw new DataverseHttpError(400, "Bad Request", refusal);
+			},
+			[`PATCH sdkmessageprocessingsteps(${STEP_ENDPOINT})`]: () => {
+				throw new DataverseHttpError(403, "Forbidden", "");
+			},
+		});
+		const result = await pluginRegistrationOperations(http).setStepState({ ids: [STEP_UPDATE, STEP_GLOBAL, STEP_ENDPOINT], enabled: false });
+		expect(result).toEqual({
+			updated: 1,
+			failed: [
+				{ id: STEP_GLOBAL, message: "This step is required by the system and cannot be disabled." },
+				{ id: STEP_ENDPOINT, message: "403 Forbidden" },
+			],
+		});
+		expect(calls).toHaveLength(3);
+	});
+
+	it("sends a few changes at a time", async () => {
+		let active = 0;
+		let most = 0;
+		const ids = Array.from({ length: 10 }, (_, index) => `00000000-0000-4000-8000-00000000${String(1000 + index)}`);
+		const { http, calls } = createFakeHttp({
+			"PATCH sdkmessageprocessingsteps": async () => {
+				active += 1;
+				most = Math.max(most, active);
+				await new Promise((resolve) => setTimeout(resolve, 0));
+				active -= 1;
+			},
+		});
+		const result = await pluginRegistrationOperations(http).setStepState({ ids, enabled: true });
+		expect(result).toEqual({ updated: 10, failed: [] });
+		expect(calls.map((call) => call.path)).toEqual(ids.map((id) => `sdkmessageprocessingsteps(${id})`));
+		expect(most).toBe(4);
+	});
+
+	it("writes nothing for an empty list and rejects a bad id before any write", async () => {
+		const { http, calls } = createFakeHttp();
+		const operations = pluginRegistrationOperations(http);
+		await expect(operations.setStepState({ ids: [], enabled: true })).resolves.toEqual({ updated: 0, failed: [] });
+		await expect(operations.setStepState({ ids: [STEP_UPDATE, "nope"], enabled: true })).rejects.toMatchObject({ code: "InvalidArgument" });
+		expect(calls).toEqual([]);
+	});
+});
+
 describe("pluginRegistrationOperations.getLayers", () => {
 	it.each(Object.values(REGISTRATION_COMPONENT_NAMES))("reads the Solution Layers of a %s", async (componentName) => {
 		const { http, calls } = createFakeHttp({

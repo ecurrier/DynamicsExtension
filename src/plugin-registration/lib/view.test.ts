@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { groupStepIds } from "@/shared/lib/pluginRegistration";
+import { groupStepIds, NO_STEP_FILTERS } from "@/shared/lib/pluginRegistration";
 import { type RegistrationGroup } from "@/shared/types";
 import { registrationAssembly, registrationImage, registrationOf, registrationPackage, registrationPluginType, registrationStep } from "@/test/registration";
 
@@ -12,6 +12,7 @@ import {
 	groupKeys,
 	imageKey,
 	isEmptyRegistration,
+	isNarrowed,
 	isOpen,
 	isSearching,
 	isStepKey,
@@ -52,7 +53,7 @@ const keysOf = (groups: readonly RegistrationGroup[]): string[] => everyGroup(gr
 
 const shownStepIds = (groups: readonly RegistrationGroup[]): string[] => groups.flatMap(groupStepIds).sort();
 
-const expansion = (parts: Partial<Expansion> = {}): Expansion => ({ expanded: new Set(), closedInSearch: new Set(), searching: false, ...parts });
+const expansion = (parts: Partial<Expansion> = {}): Expansion => ({ expanded: new Set(), closedWhileNarrowed: new Set(), narrowed: false, ...parts });
 
 describe("keys", () => {
 	it("tells a step's key from a group's key", () => {
@@ -74,41 +75,130 @@ describe("isEmptyRegistration", () => {
 
 describe("registrationView", () => {
 	it("shows everything registered under By Assembly while no search is on", () => {
-		const view = registrationView({ registration, grouping: "assembly", search: "  " });
-		expect(view.searching).toBe(false);
+		const view = registrationView({ registration, grouping: "assembly", search: "  ", filters: NO_STEP_FILTERS });
+		expect(view.narrowed).toBe(false);
 		expect(view.stepCount).toBe(3);
 		expect(keysOf(view.groups)).toEqual(["package:p1", "pluginType:t2", "pluginType:t3", "pluginType:t1", "assembly:a2", "pluginType:t4", "package:p2"]);
 	});
 
 	it("shows the same steps in every grouping", () => {
 		for (const grouping of ["assembly", "table", "message"] as const) {
-			expect(shownStepIds(registrationView({ registration, grouping, search: "" }).groups)).toEqual(["s1", "s2", "s3"]);
+			expect(shownStepIds(registrationView({ registration, grouping, search: "", filters: NO_STEP_FILTERS }).groups)).toEqual(["s1", "s2", "s3"]);
 		}
 	});
 
 	it("keeps only the matching steps while a search is on, and hides the groups left with none", () => {
-		const view = registrationView({ registration, grouping: "assembly", search: "credit" });
-		expect(view.searching).toBe(true);
+		const view = registrationView({ registration, grouping: "assembly", search: "credit", filters: NO_STEP_FILTERS });
+		expect(view.narrowed).toBe(true);
 		expect(view.stepCount).toBe(2);
 		expect(keysOf(view.groups)).toEqual(["package:p1", "pluginType:t1"]);
 		expect(shownStepIds(view.groups)).toEqual(["s1", "s2"]);
 	});
 
 	it("counts only the matching steps in a group's caption", () => {
-		const view = registrationView({ registration, grouping: "table", search: "update credit" });
+		const view = registrationView({ registration, grouping: "table", search: "update credit", filters: NO_STEP_FILTERS });
 		expect(keysOf(view.groups)).toEqual(["table:account", "table:account/message:Update"]);
 		expect(view.groups.map((group) => group.stepCount)).toEqual([1]);
 	});
 
 	it("shows no group when nothing matches", () => {
-		const view = registrationView({ registration, grouping: "message", search: "nothing like this" });
+		const view = registrationView({ registration, grouping: "message", search: "nothing like this", filters: NO_STEP_FILTERS });
 		expect(view.groups).toEqual([]);
 		expect(view.stepCount).toBe(0);
 	});
 });
 
+describe("registrationView with filters", () => {
+	const mixed = registrationOf({
+		packages: [registrationPackage("p1", { name: "Contoso.Plugins" }), registrationPackage("p2", { name: "Fabrikam.Integration", isManaged: true })],
+		assemblies: [registrationAssembly("a1", { packageId: "p1" }), registrationAssembly("a2", { packageId: "p2", isManaged: true })],
+		pluginTypes: [
+			registrationPluginType("t1", { assemblyId: "a1", typeName: "Contoso.Plugins.AuditWriter" }),
+			registrationPluginType("t2", { assemblyId: "a1", typeName: "Contoso.Plugins.Unused" }),
+			registrationPluginType("t3", { assemblyId: "a2", typeName: "Fabrikam.Integration.SyncOrders", isManaged: true }),
+		],
+		steps: [
+			registrationStep("s1", { pluginTypeId: "t1", message: "Update", table: "account", enabled: false }),
+			registrationStep("s2", { pluginTypeId: "t1", message: "Create", table: "account" }),
+			registrationStep("s3", { pluginTypeId: "t3", message: "Create", table: "salesorder", isManaged: true }),
+			registrationStep("s4", {
+				pluginTypeId: "t3",
+				message: "Update",
+				table: "salesorder",
+				isManaged: true,
+				enabled: false,
+				filteringColumns: ["totalamount"],
+			}),
+		],
+	});
+
+	const viewOf = (grouping: "assembly" | "table" | "message", filters: Partial<typeof NO_STEP_FILTERS>, search = "") =>
+		registrationView({ registration: mixed, grouping, search, filters: { ...NO_STEP_FILTERS, ...filters } });
+
+	it("is not narrowed while every filter is off and there is no search", () => {
+		const view = viewOf("assembly", {});
+		expect(view.narrowed).toBe(false);
+		expect(keysOf(view.groups)).toEqual(["package:p1", "pluginType:t1", "pluginType:t2", "package:p2", "pluginType:t3"]);
+	});
+
+	it("hides managed steps, and the managed Package and Plug-in Type left with none, in every grouping", () => {
+		const byAssembly = viewOf("assembly", { hideManaged: true });
+		expect(byAssembly.narrowed).toBe(true);
+		expect(keysOf(byAssembly.groups)).toEqual(["package:p1", "pluginType:t1"]);
+		expect(keysOf(viewOf("table", { hideManaged: true }).groups)).toEqual([
+			"table:account",
+			"table:account/message:Create",
+			"table:account/message:Update",
+		]);
+		expect(keysOf(viewOf("message", { hideManaged: true }).groups)).toEqual([
+			"message:Create",
+			"message:Create/table:account",
+			"message:Update",
+			"message:Update/table:account",
+		]);
+		for (const grouping of ["assembly", "table", "message"] as const) {
+			expect(shownStepIds(viewOf(grouping, { hideManaged: true }).groups)).toEqual(["s1", "s2"]);
+		}
+	});
+
+	it("keeps only the disabled steps and counts them in each group", () => {
+		const view = viewOf("assembly", { onlyDisabled: true });
+		expect(shownStepIds(view.groups)).toEqual(["s1", "s4"]);
+		expect(view.stepCount).toBe(2);
+		expect(view.groups.map((group) => [group.key, group.stepCount])).toEqual([
+			["package:p1", 1],
+			["package:p2", 1],
+		]);
+	});
+
+	it("keeps only the steps with a warning, judged against the whole Registration", () => {
+		const view = viewOf("table", { onlyWithWarning: true });
+		expect(shownStepIds(view.groups)).toEqual(["s1"]);
+		expect(keysOf(view.groups)).toEqual(["table:account", "table:account/message:Update"]);
+	});
+
+	it("applies the filters and the search together", () => {
+		expect(shownStepIds(viewOf("assembly", { onlyDisabled: true }, "salesorder").groups)).toEqual(["s4"]);
+		expect(viewOf("assembly", { hideManaged: true, onlyDisabled: true }, "salesorder").groups).toEqual([]);
+	});
+
+	it("opens every group that a filter leaves", () => {
+		const { groups, narrowed } = viewOf("assembly", { onlyDisabled: true });
+		const keys = expandableKeys(groups, stepsById(mixed));
+		expect([...openKeys(keys, expansion({ narrowed }))]).toEqual(["package:p1", "pluginType:t1", "package:p2", "pluginType:t3"]);
+	});
+});
+
+describe("isNarrowed", () => {
+	it("is true for a search or for any filter", () => {
+		expect(isNarrowed({ search: " ", filters: NO_STEP_FILTERS })).toBe(false);
+		expect(isNarrowed({ search: "a", filters: NO_STEP_FILTERS })).toBe(true);
+		expect(isNarrowed({ search: "", filters: { ...NO_STEP_FILTERS, onlyWithWarning: true } })).toBe(true);
+	});
+});
+
 describe("what can be expanded", () => {
-	const { groups } = registrationView({ registration, grouping: "assembly", search: "" });
+	const { groups } = registrationView({ registration, grouping: "assembly", search: "", filters: NO_STEP_FILTERS });
 
 	it("leaves out a group with nothing beneath it", () => {
 		expect(
@@ -125,7 +215,7 @@ describe("what can be expanded", () => {
 });
 
 describe("what is open", () => {
-	const { groups } = registrationView({ registration, grouping: "assembly", search: "" });
+	const { groups } = registrationView({ registration, grouping: "assembly", search: "", filters: NO_STEP_FILTERS });
 	const keys = expandableKeys(groups, steps);
 
 	it("starts with everything collapsed", () => {
@@ -144,16 +234,16 @@ describe("what is open", () => {
 	});
 
 	it("opens every group while a search is on, and leaves a step's Images as the user set them", () => {
-		const searched = registrationView({ registration, grouping: "assembly", search: "credit" });
+		const searched = registrationView({ registration, grouping: "assembly", search: "credit", filters: NO_STEP_FILTERS });
 		const searchedKeys = expandableKeys(searched.groups, steps);
-		const state = expansion({ searching: true });
+		const state = expansion({ narrowed: true });
 		expect([...openKeys(searchedKeys, state)]).toEqual(["package:p1", "pluginType:t1"]);
 		expect(isOpen("step:s1", state)).toBe(false);
-		expect(isOpen("step:s1", expansion({ searching: true, expanded: new Set(["step:s1"]) }))).toBe(true);
+		expect(isOpen("step:s1", expansion({ narrowed: true, expanded: new Set(["step:s1"]) }))).toBe(true);
 	});
 
 	it("keeps a group closed that the user closed during the search", () => {
-		const state = expansion({ searching: true, closedInSearch: new Set(["pluginType:t1"]) });
+		const state = expansion({ narrowed: true, closedWhileNarrowed: new Set(["pluginType:t1"]) });
 		expect(isOpen("pluginType:t1", state)).toBe(false);
 		expect(isOpen("package:p1", state)).toBe(true);
 	});

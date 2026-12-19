@@ -1,27 +1,37 @@
-import { mergeClasses, Tree, TreeItem, TreeItemLayout } from "@fluentui/react-components";
+import { mergeClasses, Switch, Tooltip, Tree, TreeItem, TreeItemLayout } from "@fluentui/react-components";
+import { Warning16Filled } from "@fluentui/react-icons";
 import { memo } from "react";
 
 import { TextBadge } from "@/shared/components";
-import { type RegistrationGrouping, type RegistrationStep } from "@/shared/types";
+import { type RegistrationGrouping, type RegistrationStep, type StepWarning } from "@/shared/types";
 
+import { useRegistrationActions } from "./actions";
 import { ImageItem } from "./ImageItem";
-import { showsExecutionOrder, stepCaption, stepIsExpandable, stepKey, stepLabel, stepStateText, stepTitle } from "./lib";
+import { showsExecutionOrder, stepCaption, stepIsExpandable, stepKey, stepLabel, stepSwitchLabel, stepTitle, stepWarningTexts } from "./lib";
 import { useRowStyles } from "./rowStyles";
+import { usePluginRegistration } from "./store";
 
 interface StepItemProps {
 	step: RegistrationStep;
 	grouping: RegistrationGrouping;
+	warnings: readonly StepWarning[];
 }
 
-export const StepItem = memo(({ step, grouping }: StepItemProps) => {
+export const StepItem = memo(({ step, grouping, warnings }: StepItemProps) => {
 	const styles = useRowStyles();
+	const { toggleStep } = useRegistrationActions();
+	const writing = usePluginRegistration((state) => state.writingSteps.has(step.id));
 	const expandable = stepIsExpandable(step);
 	return (
-		<TreeItem itemType={expandable ? "branch" : "leaf"} value={stepKey(step.id)} aria-label={stepLabel(step, grouping)} className={styles.inert}>
+		<TreeItem itemType={expandable ? "branch" : "leaf"} value={stepKey(step.id)} aria-label={stepLabel(step, grouping, warnings)} className={styles.inert}>
 			<TreeItemLayout
 				className={mergeClasses(styles.row, styles.stepRow)}
 				main={{ className: styles.main }}
-				aside={<span className={styles.state}>{stepStateText(step)}</span>}>
+				actions={{
+					visible: true,
+					className: styles.actions,
+					children: <Switch checked={step.enabled} disabled={writing} aria-label={stepSwitchLabel(step)} onChange={() => toggleStep(step)} />,
+				}}>
 				{showsExecutionOrder(grouping) ? (
 					<span className={styles.order} title={`Execution order ${step.executionOrder}`}>
 						{step.executionOrder}
@@ -33,6 +43,22 @@ export const StepItem = memo(({ step, grouping }: StepItemProps) => {
 					{stepTitle(step, grouping)}
 				</span>
 				<span className={mergeClasses(styles.caption, styles.narrowHidden)}>{stepCaption(step)}</span>
+				{warnings.length > 0 ? (
+					<Tooltip
+						relationship="description"
+						withArrow
+						content={
+							<ul className={styles.warningList}>
+								{stepWarningTexts(warnings).map((text) => (
+									<li key={text}>{text}</li>
+								))}
+							</ul>
+						}>
+						<span className={styles.warning} role="img" aria-label={warnings.length === 1 ? "Warning" : `${warnings.length} warnings`}>
+							<Warning16Filled aria-hidden />
+						</span>
+					</Tooltip>
+				) : null}
 				{step.isManaged ? (
 					<TextBadge appearance="outline" size="small" className={styles.badge}>
 						Managed

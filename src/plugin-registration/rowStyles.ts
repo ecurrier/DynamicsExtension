@@ -61,12 +61,23 @@ export const useRowStyles = makeStyles({
 		color: tokens.colorNeutralForeground3,
 		fontVariantNumeric: "tabular-nums",
 	},
-	state: {
-		minWidth: "52px",
-		textAlign: "right",
-		color: tokens.colorNeutralForeground3,
-		fontSize: tokens.fontSizeBase200,
-		whiteSpace: "nowrap",
+	actions: {
+		flexShrink: 0,
+		paddingRight: 0,
+	},
+	warning: {
+		display: "inline-flex",
+		alignItems: "center",
+		flexShrink: 0,
+		color: tokens.colorStatusWarningForeground1,
+	},
+	warningList: {
+		display: "flex",
+		flexDirection: "column",
+		rowGap: tokens.spacingVerticalXS,
+		margin: 0,
+		paddingLeft: 0,
+		listStyleType: "none",
 	},
 	imageIcon: {
 		flexShrink: 0,

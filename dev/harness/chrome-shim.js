@@ -321,6 +321,11 @@
 				secureconfig: secured.secureConfiguration.value,
 			});
 		}
+		if (path.startsWith("sdkmessageprocessingsteps(") && method === "PATCH") {
+			const body = JSON.parse(init?.body ?? "{}");
+			const refusal = setSeededStepState(path.match(/^sdkmessageprocessingsteps\(([0-9a-f-]{36})\)/)?.[1], body.statecode === 0);
+			return refusal ? jsonResponse({ error: { code: "0x80040203", message: refusal.message } }, refusal.status) : new Response(null, { status: 204 });
+		}
 		if (path.startsWith("sdkmessageprocessingsteps(")) {
 			const step = pluginSteps.find((candidate) => path.includes(candidate.id));
 			return step ? jsonResponse(toStepRecord(step)) : jsonResponse({ error: { message: "Not found" } }, 404);
@@ -675,6 +680,25 @@
 			list.length = 0;
 		}
 	}
+	const refusedSteps = new Set(
+		(new URLSearchParams(location.search).get("registrationFailStep") ?? "")
+			.split(",")
+			.map((value) => value.trim())
+			.filter((value) => /^\d{1,4}$/.test(value))
+			.map((value) => guid(Number(value)))
+	);
+	const STEP_STATE_BODIES = { enabled: { statecode: 0, statuscode: 1 }, disabled: { statecode: 1, statuscode: 2 } };
+	const setSeededStepState = (id, enabled) => {
+		const step = pluginSteps.find((candidate) => candidate.id === id);
+		if (!step) {
+			return { status: 404, message: `sdkmessageprocessingstep With Id = ${id} Does Not Exist` };
+		}
+		if (refusedSteps.has(id)) {
+			return { status: 400, message: `The step ${step.name} is required by the system. It cannot be enabled or disabled. (harness)` };
+		}
+		step.enabled = enabled;
+		return null;
+	};
 	const composeRegistration = () => ({
 		packages: pluginPackages.map((pkg) => ({
 			id: pkg.id,
@@ -3007,6 +3031,17 @@
 				unavailable: null,
 			};
 		},
+		"pluginRegistration.setStepState": (args) => {
+			const failed = [];
+			args.ids.forEach((id) => {
+				console.log("[harness] PATCH", `sdkmessageprocessingsteps(${id})`, JSON.stringify(STEP_STATE_BODIES[args.enabled ? "enabled" : "disabled"]));
+				const refusal = setSeededStepState(id, args.enabled);
+				if (refusal) {
+					failed.push({ id, message: refusal.message });
+				}
+			});
+			return { updated: args.ids.length - failed.length, failed };
+		},
 	};
 
 	const traceTypes = ["Contoso.Plugins.AccountPreCreate", "Contoso.Plugins.ContactPostUpdate", "Contoso.Workflows.SendNotification"];
@@ -3145,6 +3180,9 @@
 			environments$: { v: 3 },
 			servicePrincipals: seededPrincipals,
 			servicePrincipals$: { v: 1 },
+			...(new URLSearchParams(location.search).get("registrationConfirm") === "off"
+				? { settings: { pluginStepsRequireToggleConfirmation: false }, settings$: { v: 1 } }
+				: {}),
 		},
 		"local"
 	);

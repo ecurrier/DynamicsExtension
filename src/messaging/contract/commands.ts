@@ -74,6 +74,8 @@ import {
 	type Solution,
 	type SolutionLayerRequest,
 	type SolutionLayers,
+	type StepStateChange,
+	type StepStateResult,
 	type SystemForm,
 	type SystemUser,
 	type TableAutomation,
@@ -168,6 +170,7 @@ export interface CommandMap {
 	"pluginRegistration.getRegistration": { args: void; result: Registration; kind: "query" };
 	"pluginRegistration.getStep": { args: { id: string }; result: RegistrationStepDetails | null; kind: "query" };
 	"pluginRegistration.getLayers": { args: RegistrationLayersRequest; result: SolutionLayers; kind: "query" };
+	"pluginRegistration.setStepState": { args: StepStateChange; result: StepStateResult; kind: "mutation" };
 	"transport.listEntities": { args: void; result: EntitySummary[]; kind: "query" };
 	"transport.listViews": { args: { entityLogicalName: string }; result: SavedView[]; kind: "query" };
 	"transport.getEntityMetadata": { args: { logicalName: string }; result: TransportEntityMetadata; kind: "query" };

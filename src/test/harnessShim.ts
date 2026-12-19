@@ -22,11 +22,11 @@ const SHIM_PATH = resolve(process.cwd(), "dev", "harness", "chrome-shim.js");
 
 const quiet = (): void => undefined;
 
-export const loadHarnessShim = (): HarnessShim => {
+export const loadHarnessShim = ({ search = "" }: { search?: string } = {}): HarnessShim => {
 	const window: ShimWindow = { fetch: () => Promise.reject(new Error("harness: the request is not a Web API request")) };
 	const context = createContext({
 		window,
-		location: { search: "", href: "http://localhost/harness.html" },
+		location: { search, href: `http://localhost/harness.html${search}` },
 		console: { log: quiet, info: quiet, warn: quiet, error: quiet },
 		URL,
 		URLSearchParams,

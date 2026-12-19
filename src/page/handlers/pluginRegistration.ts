@@ -11,4 +11,5 @@ export const pluginRegistrationHandlers = defineHandlers({
 	"pluginRegistration.getRegistration": () => runOperation(() => operations().getRegistration()),
 	"pluginRegistration.getStep": (request) => runOperation(() => operations().getStep(request)),
 	"pluginRegistration.getLayers": (request) => runOperation(() => operations().getLayers(request)),
+	"pluginRegistration.setStepState": (change) => runOperation(() => operations().setStepState(change)),
 });

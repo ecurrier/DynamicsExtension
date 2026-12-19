@@ -4,7 +4,19 @@ import { memo } from "react";
 import { TextBadge } from "@/shared/components";
 import { type RegistrationGroup, type RegistrationGrouping } from "@/shared/types";
 
-import { groupCaption, groupFullName, groupIsExpandable, groupIsManaged, groupLabel, groupTitle, type StepsById, type TableNames } from "./lib";
+import { GroupMenu } from "./GroupMenu";
+import {
+	groupCaption,
+	groupFullName,
+	groupIsExpandable,
+	groupIsManaged,
+	groupLabel,
+	groupTitle,
+	NO_WARNINGS,
+	type StepsById,
+	type TableNames,
+	type WarningsByStep,
+} from "./lib";
 import { useRowStyles } from "./rowStyles";
 import { StepItem } from "./StepItem";
 
@@ -23,10 +35,11 @@ interface GroupItemProps {
 	top?: boolean;
 	grouping: RegistrationGrouping;
 	steps: StepsById;
+	warnings: WarningsByStep;
 	tableNames: TableNames;
 }
 
-export const GroupItem = memo(({ group, top = false, grouping, steps, tableNames }: GroupItemProps) => {
+export const GroupItem = memo(({ group, top = false, grouping, steps, warnings, tableNames }: GroupItemProps) => {
 	const styles = useStyles();
 	const rowStyles = useRowStyles();
 	const expandable = groupIsExpandable(group);
@@ -38,7 +51,10 @@ export const GroupItem = memo(({ group, top = false, grouping, steps, tableNames
 			value={group.key}
 			aria-label={groupLabel(group, tableNames)}
 			className={mergeClasses(top && styles.card, !expandable && rowStyles.inert)}>
-			<TreeItemLayout className={mergeClasses(rowStyles.row, rowStyles.groupRow)} main={{ className: rowStyles.main }}>
+			<TreeItemLayout
+				className={mergeClasses(rowStyles.row, rowStyles.groupRow)}
+				main={{ className: rowStyles.main }}
+				actions={{ visible: true, className: rowStyles.actions, children: <GroupMenu group={group} steps={steps} /> }}>
 				<Text weight={top ? "semibold" : "regular"} size={top ? 400 : 300} className={rowStyles.name} title={fullName === title ? undefined : fullName}>
 					{title}
 				</Text>
@@ -52,11 +68,11 @@ export const GroupItem = memo(({ group, top = false, grouping, steps, tableNames
 			{expandable ? (
 				<Tree>
 					{group.groups.map((child) => (
-						<GroupItem key={child.key} group={child} grouping={grouping} steps={steps} tableNames={tableNames} />
+						<GroupItem key={child.key} group={child} grouping={grouping} steps={steps} warnings={warnings} tableNames={tableNames} />
 					))}
 					{group.stepIds.map((id) => {
 						const step = steps.get(id);
-						return step ? <StepItem key={id} step={step} grouping={grouping} /> : null;
+						return step ? <StepItem key={id} step={step} grouping={grouping} warnings={warnings.get(id) ?? NO_WARNINGS} /> : null;
 					})}
 				</Tree>
 			) : null}

@@ -45,6 +45,8 @@ describe("pluginRegistrationGateway", () => {
 		expect(mocks.invoke).toHaveBeenNthCalledWith(1, 4, "pluginRegistration.getRegistration", undefined, { timeoutMs: 90_000 });
 		expect(mocks.invoke).toHaveBeenNthCalledWith(2, 4, "pluginRegistration.getStep", { id: STEP }, { timeoutMs: undefined });
 		expect(mocks.invoke).toHaveBeenNthCalledWith(3, 4, "pluginRegistration.getLayers", LAYERS, { timeoutMs: undefined });
+		await gateway.ops.setStepState({ ids: [STEP], enabled: false });
+		expect(mocks.invoke).toHaveBeenNthCalledWith(4, 4, "pluginRegistration.setStepState", { ids: [STEP], enabled: false }, { timeoutMs: 120_000 });
 		expect(gateway.key("getRegistration")).toEqual(["page", 4, "pluginRegistration.getRegistration", null]);
 	});
 
@@ -55,6 +57,9 @@ describe("pluginRegistrationGateway", () => {
 		await expect(gateway.ops.getRegistration()).resolves.toEqual({ packages: [], assemblies: [], pluginTypes: [], steps: [] });
 		expect(mocks.getEnvironmentHttp).toHaveBeenCalledWith(environment, { timeoutMs: 90_000 });
 		expect(calls).toHaveLength(5);
+		await expect(gateway.ops.setStepState({ ids: [STEP], enabled: true })).resolves.toEqual({ updated: 1, failed: [] });
+		expect(mocks.getEnvironmentHttp).toHaveBeenLastCalledWith(environment, { timeoutMs: 120_000 });
+		expect(calls[5]).toMatchObject({ method: "PATCH", path: `sdkmessageprocessingsteps(${STEP})`, body: { statecode: 0, statuscode: 1 } });
 		expect(gateway.key("getStep", { id: STEP })).toEqual(["connection", "env-1", "pluginRegistration.getStep", { id: STEP }]);
 	});
 });

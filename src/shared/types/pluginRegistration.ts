@@ -116,6 +116,21 @@ export interface RegistrationLayersRequest {
 	componentName: RegistrationComponentName;
 }
 
+export interface StepStateChange {
+	ids: string[];
+	enabled: boolean;
+}
+
+export interface StepStateFailure {
+	id: string;
+	message: string;
+}
+
+export interface StepStateResult {
+	updated: number;
+	failed: StepStateFailure[];
+}
+
 export type RegistrationGrouping = "assembly" | "table" | "message";
 
 export type RegistrationGroupSubject =
