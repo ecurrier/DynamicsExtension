@@ -1,4 +1,11 @@
-import { rebaseStepDraft, stepDraftOf, stepSaveSummary } from "@/shared/lib/pluginRegistration";
+import {
+	isSecureConfigurationWrite,
+	rebaseStepDraft,
+	stepDraftOf,
+	stepImagesToSave,
+	stepSaveSummary,
+	storedImagesAfter,
+} from "@/shared/lib/pluginRegistration";
 import {
 	type Registration,
 	type RegistrationStep,
@@ -6,6 +13,7 @@ import {
 	type SolutionLayers,
 	type StepDraft,
 	type StepSaveOutcome,
+	type StepSaveWrite,
 	type StepSecureConfiguration,
 } from "@/shared/types";
 
@@ -71,6 +79,18 @@ export const withStepDetails = (modal: StepModal, details: RegistrationStepDetai
 	};
 };
 
+export const withSavedImages = (modal: StepModal, { saved, created }: { saved: readonly StepSaveWrite[]; created: ReadonlyMap<string, string> }): StepModal => {
+	if (saved.length === 0) {
+		return modal;
+	}
+	const { original, draft } = modal;
+	return {
+		...modal,
+		original: { ...original, images: storedImagesAfter({ original, draft, saved, created }) },
+		draft: { ...draft, images: stepImagesToSave({ original, draft, created }) },
+	};
+};
+
 export const loadedSecureConfiguration = (loaded: LoadedSecureConfiguration): StepSecureConfiguration | null =>
 	loaded.state === "loading" || loaded.state === "failed" ? null : loaded;
 
@@ -103,7 +123,7 @@ export const saveFailure = (outcome: StepSaveOutcome): StepModalFailure => ({
 	title: SAVE_FAILURE_TITLE,
 	summary: stepSaveSummary(outcome),
 	message: outcome.message ?? "",
-	inMoreOptions: outcome.failed !== null && outcome.failed.kind !== "updateStep",
+	inMoreOptions: outcome.failed !== null && isSecureConfigurationWrite(outcome.failed),
 });
 
 export const deleteFailure = (message: string): StepModalFailure => ({ title: DELETE_FAILURE_TITLE, summary: null, message, inMoreOptions: false });

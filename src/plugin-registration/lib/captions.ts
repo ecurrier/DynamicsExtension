@@ -24,7 +24,7 @@ const NO_TABLE_TITLE = "No Table";
 
 const ANY_TABLE = "any Table";
 
-const IMAGE_TYPE_LABELS: Record<ImageType, string> = {
+export const IMAGE_TYPE_LABELS: Record<ImageType, string> = {
 	PreImage: "PreImage",
 	PostImage: "PostImage",
 	Both: "PreImage and PostImage",

@@ -8,9 +8,10 @@ import {
 } from "@/shared/types";
 
 import { hasStepChanges, type StepBinding, stepChanges } from "./stepDraft";
+import { imageWrites } from "./stepImages";
 import { describeError } from "../errors";
 
-type SecureConfigurationWrite = Exclude<StepSaveWrite, { kind: "updateStep" }>;
+type SecureConfigurationWrite = Extract<StepSaveWrite, { kind: "createSecureConfiguration" | "updateSecureConfiguration" | "deleteSecureConfiguration" }>;
 
 const STEP_PART = "the step";
 const SECURE_CONFIGURATION_PART = "the secure configuration";
@@ -74,7 +75,11 @@ export const stepSavePlan = ({
 }): StepSaveWrite[] => {
 	const changes = stepChanges({ original, draft, binding });
 	const secure = secureConfigurationWrite({ stepId: original.id, loaded: secureConfiguration, draft: draft.secureConfiguration });
-	return [...(hasStepChanges(changes) ? [{ kind: "updateStep" as const, id: original.id, changes }] : []), ...(secure ? [secure] : [])];
+	return [
+		...(hasStepChanges(changes) ? [{ kind: "updateStep" as const, id: original.id, changes }] : []),
+		...imageWrites({ original, draft }),
+		...(secure ? [secure] : []),
+	];
 };
 
 export const runStepSave = async (writes: readonly StepSaveWrite[], execute: (write: StepSaveWrite) => Promise<unknown>): Promise<StepSaveOutcome> => {
@@ -90,7 +95,22 @@ export const runStepSave = async (writes: readonly StepSaveWrite[], execute: (wr
 	return { saved, failed: null, message: null, notRun: [] };
 };
 
-export const stepSavePart = (write: StepSaveWrite): string => (write.kind === "updateStep" ? STEP_PART : SECURE_CONFIGURATION_PART);
+export const isSecureConfigurationWrite = (write: StepSaveWrite): write is SecureConfigurationWrite =>
+	write.kind === "createSecureConfiguration" || write.kind === "updateSecureConfiguration" || write.kind === "deleteSecureConfiguration";
+
+export const stepSavePart = (write: StepSaveWrite): string => {
+	switch (write.kind) {
+		case "updateStep":
+			return STEP_PART;
+		case "createImage":
+		case "updateImage":
+			return `the Image ${write.entityAlias}`;
+		case "deleteImage":
+			return `the removal of the Image ${write.entityAlias}`;
+		default:
+			return SECURE_CONFIGURATION_PART;
+	}
+};
 
 const partsOf = (writes: readonly StepSaveWrite[]): string[] => [...new Set(writes.map(stepSavePart))];
 

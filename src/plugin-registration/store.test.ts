@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest";
 
 import { PAGE_CONNECTION } from "@/shared/connections";
 import { stepDraftOf } from "@/shared/lib/pluginRegistration";
-import { STEP_STAGE } from "@/shared/types";
-import { registrationStep } from "@/test/registration";
+import { STEP_STAGE, type StepSaveWrite } from "@/shared/types";
+import { registrationImage, registrationStep } from "@/test/registration";
 
 import { createPluginRegistrationStore } from "./store";
 
@@ -215,6 +215,30 @@ describe("the Plug-in Registration store", () => {
 			expect(store.getState().stepModal?.draft.executionOrder).toBe(3);
 			store.getState().loadStepDetails(visit, null);
 			expect(store.getState().stepModal?.missing).toBe(true);
+		});
+
+		it("keeps the Images a save wrote before it failed, for the visit that is open", () => {
+			const store = create();
+			const added = registrationImage("new-image:1", { messagePropertyName: "" });
+			const visit = store.getState().openStepModal(registrationStep("s1", { message: "Update" }));
+			store.getState().changeStepDraft(visit, { images: [added] });
+			const saved: StepSaveWrite[] = [
+				{
+					kind: "createImage",
+					imageId: added.id,
+					stepId: "s1",
+					type: "PreImage",
+					entityAlias: "PreImage",
+					columns: ["name"],
+					messagePropertyName: "Target",
+				},
+			];
+			store.getState().keepSavedImages(visit + 1, { saved, created: new Map([[added.id, "i9"]]) });
+			expect(store.getState().stepModal?.original.images).toEqual([]);
+			store.getState().keepSavedImages(visit, { saved, created: new Map([[added.id, "i9"]]) });
+			const created = registrationImage("i9");
+			expect(store.getState().stepModal?.original.images).toEqual([created]);
+			expect(store.getState().stepModal?.draft.images).toEqual([created]);
 		});
 
 		it("holds what a save is doing and how it failed", () => {

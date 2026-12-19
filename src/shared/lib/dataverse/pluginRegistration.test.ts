@@ -1008,3 +1008,107 @@ describe("pluginRegistrationOperations, the secure configuration of a step", () 
 		expect(calls).toHaveLength(1);
 	});
 });
+
+describe("pluginRegistrationOperations, the Images of a step", () => {
+	const IMAGES = "sdkmessageprocessingstepimages";
+	const STEP_BIND = "sdkmessageprocessingstepid@odata.bind";
+	const create = {
+		stepId: STEP_UPDATE.toUpperCase(),
+		type: "PreImage" as const,
+		entityAlias: "Before",
+		columns: ["name", "creditlimit"],
+		messagePropertyName: "Target",
+	};
+
+	it("creates an Image with one POST that binds the step and sends the name equal to the entity alias", async () => {
+		const { http, calls } = createFakeHttp({ [`POST ${IMAGES}`]: { sdkmessageprocessingstepimageid: IMAGE_PRE.toUpperCase() } });
+		await expect(pluginRegistrationOperations(http).createImage(create)).resolves.toEqual({ id: IMAGE_PRE });
+		expect(calls).toEqual([
+			{
+				method: "POST",
+				path: IMAGES,
+				body: {
+					[STEP_BIND]: `/sdkmessageprocessingsteps(${STEP_UPDATE})`,
+					imagetype: 0,
+					name: "Before",
+					entityalias: "Before",
+					messagepropertyname: "Target",
+					attributes: "name,creditlimit",
+				},
+				headers: { Prefer: "return=representation" },
+			},
+		]);
+	});
+
+	it("leaves the Columns out of the POST for an Image with every Column, and sends the code of each type", async () => {
+		const { http, calls } = createFakeHttp({ [`POST ${IMAGES}`]: { sdkmessageprocessingstepimageid: IMAGE_POST } });
+		const operations = pluginRegistrationOperations(http);
+		await operations.createImage({ ...create, type: "PostImage", columns: [], messagePropertyName: "Id" });
+		await operations.createImage({ ...create, type: "Both", columns: [] });
+		expect(calls.map((call) => call.body)).toEqual([
+			{ [STEP_BIND]: `/sdkmessageprocessingsteps(${STEP_UPDATE})`, imagetype: 1, name: "Before", entityalias: "Before", messagepropertyname: "Id" },
+			{ [STEP_BIND]: `/sdkmessageprocessingsteps(${STEP_UPDATE})`, imagetype: 2, name: "Before", entityalias: "Before", messagepropertyname: "Target" },
+		]);
+	});
+
+	it("fails when the platform does not return the new Image, and with the platform's message when it refuses", async () => {
+		const silent = createFakeHttp();
+		await expect(pluginRegistrationOperations(silent.http).createImage(create)).rejects.toThrow("did not return the new Image");
+		const refusing = createFakeHttp({
+			[`POST ${IMAGES}`]: () => {
+				throw new DataverseHttpError(400, "Bad Request", JSON.stringify({ error: { message: "PreImage is not supported for Create." } }));
+			},
+		});
+		await expect(pluginRegistrationOperations(refusing.http).createImage(create)).rejects.toThrow("PreImage is not supported for Create.");
+	});
+
+	it("rejects a bad step, Column, type, alias or request property before any write", async () => {
+		const { http, calls } = createFakeHttp();
+		const operations = pluginRegistrationOperations(http);
+		const bad = [
+			{ ...create, stepId: "nope" },
+			{ ...create, columns: ["name", "credit limit"] },
+			{ ...create, type: "Sideways" as never },
+			{ ...create, entityAlias: " " },
+			{ ...create, messagePropertyName: "" },
+		];
+		for (const request of bad) {
+			await expect(operations.createImage(request)).rejects.toMatchObject({ code: "InvalidArgument" });
+		}
+		await expect(operations.updateImage({ id: "nope", changes: { columns: [] } })).rejects.toMatchObject({ code: "InvalidArgument" });
+		await expect(operations.updateImage({ id: IMAGE_PRE, changes: { entityAlias: "" } })).rejects.toMatchObject({ code: "InvalidArgument" });
+		await expect(operations.deleteImage({ id: "nope" })).rejects.toMatchObject({ code: "InvalidArgument" });
+		expect(calls).toEqual([]);
+	});
+
+	it("updates an Image with one PATCH of only the columns that changed", async () => {
+		const { http, calls } = createFakeHttp();
+		const operations = pluginRegistrationOperations(http);
+		await operations.updateImage({ id: IMAGE_PRE.toUpperCase(), changes: { columns: ["name"] } });
+		await operations.updateImage({ id: IMAGE_PRE, changes: { columns: [] } });
+		await operations.updateImage({ id: IMAGE_PRE, changes: { type: "PostImage", entityAlias: "After", messagePropertyName: "EntityMoniker" } });
+		await operations.updateImage({ id: IMAGE_PRE, changes: {} });
+		expect(calls).toEqual([
+			{ method: "PATCH", path: `${IMAGES}(${IMAGE_PRE})`, body: { attributes: "name" }, headers: undefined },
+			{ method: "PATCH", path: `${IMAGES}(${IMAGE_PRE})`, body: { attributes: null }, headers: undefined },
+			{
+				method: "PATCH",
+				path: `${IMAGES}(${IMAGE_PRE})`,
+				body: { imagetype: 1, name: "After", entityalias: "After", messagepropertyname: "EntityMoniker" },
+				headers: undefined,
+			},
+		]);
+	});
+
+	it("deletes an Image with one DELETE, and fails with the platform's message", async () => {
+		const { http, calls } = createFakeHttp();
+		await pluginRegistrationOperations(http).deleteImage({ id: IMAGE_POST.toUpperCase() });
+		expect(calls).toEqual([{ method: "DELETE", path: `${IMAGES}(${IMAGE_POST})`, body: undefined, headers: undefined }]);
+		const refusing = createFakeHttp({
+			[`DELETE ${IMAGES}`]: () => {
+				throw new DataverseHttpError(403, "Forbidden", "");
+			},
+		});
+		await expect(pluginRegistrationOperations(refusing.http).deleteImage({ id: IMAGE_POST })).rejects.toThrow("403 Forbidden");
+	});
+});

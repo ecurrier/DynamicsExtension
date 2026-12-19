@@ -302,11 +302,25 @@
 		if (path.startsWith("sdkmessageprocessingsteps?")) {
 			return jsonResponse({ value: stepRecords(!path.includes("ishidden/Value eq false")) });
 		}
+		const refusalResponse = (refusal) =>
+			refusal ? jsonResponse({ error: { code: "0x80040203", message: refusal.message } }, refusal.status) : new Response(null, { status: 204 });
+		if (path === "sdkmessageprocessingstepimages" && method === "POST") {
+			logWrite("POST", path, JSON.parse(init?.body ?? "{}"));
+			const created = createSeededImage(JSON.parse(init?.body ?? "{}"));
+			return created.refusal ? refusalResponse(created.refusal) : jsonResponse(toImageRecord(created.step, created.image), 201);
+		}
+		if (path.startsWith("sdkmessageprocessingstepimages(") && method !== "GET") {
+			const id = path.match(/^sdkmessageprocessingstepimages\(([0-9a-f-]{36})\)/)?.[1];
+			if (method === "DELETE") {
+				logWrite("DELETE", path);
+				return refusalResponse(deleteSeededImage(id));
+			}
+			logWrite("PATCH", path, JSON.parse(init?.body ?? "{}"));
+			return refusalResponse(patchSeededImage(id, JSON.parse(init?.body ?? "{}")));
+		}
 		if (path.startsWith("sdkmessageprocessingstepimages?")) {
 			return jsonResponse({ value: imageRecords(path.match(/_sdkmessageprocessingstepid_value eq ([0-9a-f-]{36})/)?.[1]) });
 		}
-		const refusalResponse = (refusal) =>
-			refusal ? jsonResponse({ error: { code: "0x80040203", message: refusal.message } }, refusal.status) : new Response(null, { status: 204 });
 		if (path.startsWith("sdkmessageprocessingstepsecureconfigs") && method === "POST") {
 			const row = createSecureConfigurationRow(JSON.parse(init?.body ?? "{}").secureconfig ?? "");
 			return jsonResponse({ sdkmessageprocessingstepsecureconfigid: row.id, secureconfig: row.value }, 201);
@@ -1050,20 +1064,109 @@
 			: records;
 	};
 	const IMAGE_TYPE_CODES = { PreImage: 0, PostImage: 1, Both: 2 };
+	const IMAGE_TYPES = ["PreImage", "PostImage", "Both"];
+	const IMAGE_STEP_BIND = "sdkmessageprocessingstepid@odata.bind";
+	const toImageRecord = (step, image) => ({
+		sdkmessageprocessingstepimageid: image.id,
+		imagetype: IMAGE_TYPE_CODES[image.type],
+		name: image.name,
+		entityalias: image.entityAlias,
+		attributes: image.columns.length > 0 ? image.columns.join(",") : null,
+		messagepropertyname: image.messagePropertyName,
+		_sdkmessageprocessingstepid_value: step.id,
+	});
 	const imageRecords = (stepId) =>
-		pluginSteps
-			.filter((step) => !stepId || step.id === stepId)
-			.flatMap((step) =>
-				step.images.map((image) => ({
-					sdkmessageprocessingstepimageid: image.id,
-					imagetype: IMAGE_TYPE_CODES[image.type],
-					name: image.name,
-					entityalias: image.entityAlias,
-					attributes: image.columns.length > 0 ? image.columns.join(",") : null,
-					messagepropertyname: image.messagePropertyName,
-					_sdkmessageprocessingstepid_value: step.id,
-				}))
-			);
+		pluginSteps.filter((step) => !stepId || step.id === stepId).flatMap((step) => step.images.map((image) => toImageRecord(step, image)));
+	const refusedImages = seededStepsIn("registrationFailImage");
+	let createdImages = 0;
+	const imageNotFound = (id) => ({ status: 404, message: `sdkmessageprocessingstepimage With Id = ${id} Does Not Exist` });
+	const imageRefusal = (step) =>
+		refusedImages.has(step.id) ? { status: 400, message: `The Images of the step ${step.name} cannot be changed by this user. (harness)` } : null;
+	const stepOfImage = (id) => pluginSteps.find((candidate) => candidate.images.some((image) => image.id === id));
+	const imagePatchBody = (changes) => {
+		const body = {};
+		if (changes.type !== undefined) {
+			body.imagetype = IMAGE_TYPE_CODES[changes.type];
+		}
+		if (changes.entityAlias !== undefined) {
+			body.name = changes.entityAlias;
+			body.entityalias = changes.entityAlias;
+		}
+		if (changes.messagePropertyName !== undefined) {
+			body.messagepropertyname = changes.messagePropertyName;
+		}
+		if (changes.columns !== undefined) {
+			body.attributes = changes.columns.length > 0 ? changes.columns.join(",") : null;
+		}
+		return body;
+	};
+	const imageCreateBody = (args) => {
+		const { attributes, ...body } = imagePatchBody(args);
+		return { [IMAGE_STEP_BIND]: `/sdkmessageprocessingsteps(${args.stepId})`, ...body, ...(attributes === null ? {} : { attributes }) };
+	};
+	const applyImageBody = (image, body) => {
+		const has = (column) => column in body;
+		if (has("imagetype")) {
+			image.type = IMAGE_TYPES[body.imagetype] ?? image.type;
+		}
+		if (has("name")) {
+			image.name = body.name;
+		}
+		if (has("entityalias")) {
+			image.entityAlias = body.entityalias;
+		}
+		if (has("messagepropertyname")) {
+			image.messagePropertyName = body.messagepropertyname;
+		}
+		if (has("attributes")) {
+			image.columns = body.attributes ? String(body.attributes).split(",") : [];
+		}
+	};
+	const createSeededImage = (body) => {
+		const stepId = boundId(body[IMAGE_STEP_BIND]);
+		const step = seededStep(stepId);
+		if (!step) {
+			return { refusal: stepNotFound(stepId) };
+		}
+		if (imageRefusal(step)) {
+			return { refusal: imageRefusal(step) };
+		}
+		for (const column of ["imagetype", "name", "entityalias", "messagepropertyname"]) {
+			if (body[column] === undefined || body[column] === null || body[column] === "") {
+				return { refusal: { status: 400, message: `Required column ${column} is missing. (harness)` } };
+			}
+		}
+		createdImages += 1;
+		const image = { id: guid(4410 + createdImages), type: "PreImage", name: "", entityAlias: "", columns: [], messagePropertyName: "" };
+		applyImageBody(image, body);
+		step.images.push(image);
+		return { step, image };
+	};
+	const patchSeededImage = (id, body) => {
+		const step = stepOfImage(id);
+		if (!step) {
+			return imageNotFound(id);
+		}
+		if (imageRefusal(step)) {
+			return imageRefusal(step);
+		}
+		applyImageBody(
+			step.images.find((image) => image.id === id),
+			body
+		);
+		return null;
+	};
+	const deleteSeededImage = (id) => {
+		const step = stepOfImage(id);
+		if (!step) {
+			return imageNotFound(id);
+		}
+		if (imageRefusal(step)) {
+			return imageRefusal(step);
+		}
+		step.images = step.images.filter((image) => image.id !== id);
+		return null;
+	};
 
 	const REGISTRATION_TABLES = ["account", "contact", "opportunity", "salesorder"];
 	const NO_TABLE_CODE = "none";
@@ -3753,6 +3856,22 @@
 			orThrow(patchSeededStep(args.stepId, body));
 			logWrite("DELETE", `sdkmessageprocessingstepsecureconfigs(${args.id})`);
 			orThrow(deleteSecureConfigurationRow(args.id));
+		},
+		"pluginRegistration.createImage": (args) => {
+			const body = imageCreateBody(args);
+			logWrite("POST", "sdkmessageprocessingstepimages", body);
+			const created = createSeededImage(body);
+			orThrow(created.refusal);
+			return { id: created.image.id };
+		},
+		"pluginRegistration.updateImage": (args) => {
+			const body = imagePatchBody(args.changes);
+			logWrite("PATCH", `sdkmessageprocessingstepimages(${args.id})`, body);
+			orThrow(patchSeededImage(args.id, body));
+		},
+		"pluginRegistration.deleteImage": (args) => {
+			logWrite("DELETE", `sdkmessageprocessingstepimages(${args.id})`);
+			orThrow(deleteSeededImage(args.id));
 		},
 		"pluginRegistration.setStepState": (args) => {
 			const failed = [];

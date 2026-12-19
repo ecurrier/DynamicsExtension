@@ -3,6 +3,7 @@ export * from "./filters";
 export * from "./grouping";
 export * from "./rowFocus";
 export * from "./stepForm";
+export * from "./stepImages";
 export * from "./stepModal";
 export * from "./stepState";
 export * from "./view";

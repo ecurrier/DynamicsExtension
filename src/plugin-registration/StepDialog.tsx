@@ -85,10 +85,11 @@ const StepDialogBody = ({ modal, gateway, registration, onSave, onDelete }: Step
 	const connection = usePluginRegistration((state) => state.connection);
 	const changeStepDraft = usePluginRegistration((state) => state.changeStepDraft);
 	const { visit, original, draft, busy, failure, missing } = modal;
+	const change = (next: StepDraftChange) => changeStepDraft(visit, next);
 	const binding = useStepBinding(connection, original, draft);
 	const layers = useStepLayers(gateway, original.isManaged ? original.id : null);
 	const secureConfiguration = loadedSecureConfiguration(modal.secureConfiguration);
-	const problems = useMemo(() => stepDraftProblems({ draft, binding }), [draft, binding]);
+	const problems = useMemo(() => stepDraftProblems({ draft, binding, original }), [draft, binding, original]);
 	const writes = useMemo(() => stepSavePlan({ original, draft, binding, secureConfiguration }), [original, draft, binding, secureConfiguration]);
 	const changed = writes.length > 0 || stepBindingChanged(original, draft);
 	const canSave = changed && busy === null && !missing && binding.state !== "pending" && !hasStepDraftProblems(problems);
@@ -141,7 +142,7 @@ const StepDialogBody = ({ modal, gateway, registration, onSave, onDelete }: Step
 					) : null}
 					<StepForm
 						draft={draft}
-						onChange={(change: StepDraftChange) => changeStepDraft(visit, change)}
+						onChange={change}
 						connection={connection}
 						registration={registration}
 						stepId={original.id}
@@ -150,7 +151,7 @@ const StepDialogBody = ({ modal, gateway, registration, onSave, onDelete }: Step
 						hasSecureConfiguration={original.hasSecureConfiguration}
 						moreOptionsProblem={failure?.inMoreOptions === true}
 						disabled={busy !== null || missing}
-						images={<StepImages images={draft.images} />}
+						images={<StepImages draft={draft} onChange={change} connection={connection} problems={problems.images} />}
 					/>
 				</div>
 			</DialogContent>

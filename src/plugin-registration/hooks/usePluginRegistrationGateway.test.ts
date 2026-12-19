@@ -35,6 +35,7 @@ const environment: Environment = {
 
 const STEP = "11111111-1111-4111-8111-111111111111";
 const SECURE = "22222222-2222-4222-8222-222222222222";
+const IMAGE = "33333333-3333-4333-8333-333333333333";
 const LAYERS = { id: STEP, componentName: REGISTRATION_COMPONENT_NAMES.step };
 
 describe("pluginRegistrationGateway", () => {
@@ -103,6 +104,32 @@ describe("pluginRegistrationGateway", () => {
 			[4, "pluginRegistration.createSecureConfiguration", { stepId: STEP, value: "secret" }, { timeoutMs: undefined }],
 			[4, "pluginRegistration.updateSecureConfiguration", { id: SECURE, value: "secret" }, { timeoutMs: undefined }],
 			[4, "pluginRegistration.deleteSecureConfiguration", { stepId: STEP, id: SECURE }, { timeoutMs: undefined }],
+		]);
+	});
+
+	it("sends the writes of an Image to the page, and over the Environment's own http", async () => {
+		mocks.invoke.mockClear();
+		const create = { stepId: STEP, type: "PreImage" as const, entityAlias: "Before", columns: ["name"], messagePropertyName: "Target" };
+		const update = { id: IMAGE, changes: { columns: [] } };
+		const page = createGateway(pluginRegistrationGateway, { kind: "page", tabId: 4, ready: true });
+		await page.ops.createImage(create);
+		await page.ops.updateImage(update);
+		await page.ops.deleteImage({ id: IMAGE });
+		expect(mocks.invoke.mock.calls).toEqual([
+			[4, "pluginRegistration.createImage", create, { timeoutMs: undefined }],
+			[4, "pluginRegistration.updateImage", update, { timeoutMs: undefined }],
+			[4, "pluginRegistration.deleteImage", { id: IMAGE }, { timeoutMs: undefined }],
+		]);
+		const { http, calls } = createFakeHttp({ "POST sdkmessageprocessingstepimages": { sdkmessageprocessingstepimageid: IMAGE } });
+		fake.http = http;
+		const gateway = createGateway(pluginRegistrationGateway, { kind: "environment", environment });
+		await expect(gateway.ops.createImage(create)).resolves.toEqual({ id: IMAGE });
+		await gateway.ops.updateImage(update);
+		await gateway.ops.deleteImage({ id: IMAGE });
+		expect(calls.map((call) => `${call.method} ${call.path}`)).toEqual([
+			"POST sdkmessageprocessingstepimages",
+			`PATCH sdkmessageprocessingstepimages(${IMAGE})`,
+			`DELETE sdkmessageprocessingstepimages(${IMAGE})`,
 		]);
 	});
 

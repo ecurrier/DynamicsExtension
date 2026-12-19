@@ -6,6 +6,8 @@ import { registrationImage, registrationStep } from "@/test/registration";
 import {
 	applyStepDraftChange,
 	hasStepChanges,
+	hasStepDraftProblems,
+	holdsTableColumns,
 	rebaseStepDraft,
 	showsFilteringColumns,
 	type StepBinding,
@@ -117,6 +119,21 @@ describe("the changes a field brings with it", () => {
 		expect(withTableColumns("contact", ["name", "emailaddress1"])(moved)).toEqual({ filteringColumns: ["name"] });
 		expect(withTableColumns("contact", ["name", "creditlimit"])(moved)).toEqual({});
 		expect(withTableColumns("opportunity", [])(moved)).toEqual({});
+	});
+
+	it("drops the Columns of an Image the new Table does not have, and says when the draft holds Columns of a Table", () => {
+		const moved = draftOf({
+			table: "contact",
+			images: [registrationImage("i1", { columns: ["name", "creditlimit"] }), registrationImage("i2", { columns: [] })],
+		});
+		expect(withTableColumns("contact", ["name", "emailaddress1"])(moved)).toEqual({
+			filteringColumns: ["name"],
+			images: [registrationImage("i1", { columns: ["name"] }), registrationImage("i2", { columns: [] })],
+		});
+		expect(withTableColumns("contact", ["creditlimit", "name"])(moved)).toEqual({});
+		expect(holdsTableColumns(moved)).toBe(true);
+		expect(holdsTableColumns(draftOf({ filteringColumns: [] }))).toBe(true);
+		expect(holdsTableColumns(draftOf({ filteringColumns: [], images: [registrationImage("i2", { columns: [] })] }))).toBe(false);
 	});
 
 	it("moves the stage to PostOperation when Asynchronous is chosen", () => {
@@ -335,6 +352,18 @@ describe("stepDraftProblems", () => {
 	it("accepts text of 256 characters", () => {
 		expect(stepDraftProblems({ draft: draftOf({ name: "n".repeat(256), description: "d".repeat(256) }), binding: UNCHANGED })).toEqual({});
 	});
+
+	it("holds the problems of the Images by Image, and none while every Image is allowed", () => {
+		const post = registrationImage("i2", { type: "PostImage", entityAlias: "PostImage" });
+		const stored = { ...original, stage: STEP_STAGE.PostOperation, images: [registrationImage("i1"), post] };
+		const draft = { ...stepDraftOf(stored), stage: STEP_STAGE.PreOperation };
+		expect(stepDraftProblems({ draft: stepDraftOf(stored), binding: UNCHANGED, original: stored })).toEqual({});
+		expect(stepDraftProblems({ draft, binding: UNCHANGED, original: stored })).toEqual({
+			images: { i2: { type: "A PostImage is available only at PostOperation. Change the stage or remove this Image." } },
+		});
+		expect(hasStepDraftProblems(stepDraftProblems({ draft, binding: UNCHANGED, original: stored }))).toBe(true);
+		expect(stepDraftProblems({ draft: { ...draft, images: [registrationImage("i1")] }, binding: UNCHANGED, original: stored })).toEqual({});
+	});
 });
 
 describe("stepFromDraft", () => {
@@ -349,6 +378,16 @@ describe("stepFromDraft", () => {
 			filteringColumns: ["name"],
 			hasSecureConfiguration: true,
 		});
+	});
+
+	it("gives the Images as they are saved, with the ids of the new ones", () => {
+		const added = registrationImage("new-image:1", { type: "PostImage", name: "PostImage", entityAlias: "After", messagePropertyName: "" });
+		const draft = draftOf({ stage: STEP_STAGE.PostOperation, images: [registrationImage("i1", { columns: [] }), added] });
+		const saved = stepFromDraft({ original, draft, hasSecureConfiguration: false, createdImages: new Map([["new-image:1", "i9"]]) });
+		expect(saved.images).toEqual([
+			registrationImage("i1", { columns: [] }),
+			registrationImage("i9", { type: "PostImage", name: "After", entityAlias: "After", messagePropertyName: "Target" }),
+		]);
 	});
 
 	it("keeps the stored name, the id and the state when nothing that names the step changed", () => {
@@ -374,5 +413,12 @@ describe("rebaseStepDraft", () => {
 		const rebased = rebaseStepDraft({ draft, before: original, after });
 		expect(stepChanges({ original: after, draft: rebased, binding: UNCHANGED })).toEqual({});
 		expect(rebased.secureConfiguration).toEqual({ kind: "replace", value: "secret" });
+	});
+
+	it("keeps an Image the user added and follows the step for the Images that were not changed", () => {
+		const added = registrationImage("new-image:1", { entityAlias: "Mine" });
+		const draft = draftOf({ images: [registrationImage("i1"), added] });
+		const read = registrationImage("i1", { columns: ["name", "creditlimit"] });
+		expect(rebaseStepDraft({ draft, before: original, after: { ...original, images: [read] } }).images).toEqual([read, added]);
 	});
 });

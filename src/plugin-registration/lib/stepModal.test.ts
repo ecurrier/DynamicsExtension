@@ -15,6 +15,7 @@ import {
 	stepModalTitle,
 	stepOf,
 	withoutStep,
+	withSavedImages,
 	withStep,
 	withStepDetails,
 } from "./stepModal";
@@ -93,6 +94,37 @@ describe("the cached Registration after a write", () => {
 	});
 });
 
+describe("the Images of a save that failed in part", () => {
+	const pre = registrationImage("i1");
+	const post = registrationImage("i2", { type: "PostImage", name: "PostImage", entityAlias: "PostImage", columns: [] });
+	const stored = registrationStep("s1", { message: "Update", stage: STEP_STAGE.PostOperation, images: [pre, post] });
+	const added = registrationImage("new-image:1", { name: "Before", entityAlias: "Before", messagePropertyName: "" });
+	const opened = openedStepModal(1, stored);
+	const modal = { ...opened, draft: { ...opened.draft, images: [pre, { ...post, columns: ["name"] }, added] } };
+	const createImage: StepSaveWrite = {
+		kind: "createImage",
+		imageId: "new-image:1",
+		stepId: "s1",
+		type: "PreImage",
+		entityAlias: "Before",
+		columns: ["name"],
+		messagePropertyName: "Target",
+	};
+
+	it("changes nothing when no write was done", () => {
+		expect(withSavedImages(modal, { saved: [], created: new Map() })).toBe(modal);
+	});
+
+	it("gives a created Image its id in the step and in the draft, so the next save does not create it again", () => {
+		const kept = withSavedImages(modal, { saved: [createImage], created: new Map([["new-image:1", "i9"]]) });
+		const created = { ...added, id: "i9", messagePropertyName: "Target" };
+		expect(kept.original.images).toEqual([pre, post, created]);
+		expect(kept.draft.images).toEqual([pre, { ...post, columns: ["name"] }, created]);
+		const read = detailsOf({ ...stored, images: [pre, post, created], secureConfiguration: { state: "none" } });
+		expect(withStepDetails(kept, read).draft.images).toEqual([pre, { ...post, columns: ["name"] }, created]);
+	});
+});
+
 describe("what the modal says", () => {
 	it("reports a save that failed, with what was saved and the platform's message", () => {
 		expect(saveFailure({ saved: [], failed: UPDATE_STEP, message: "The stage is not valid.", notRun: [UPDATE_SECURE] })).toEqual({
@@ -106,6 +138,24 @@ describe("what the modal says", () => {
 			summary: "The step was saved. The secure configuration was not saved.",
 			message: "A privilege is missing.",
 			inMoreOptions: true,
+		});
+	});
+
+	it("names the Image whose write failed, and does not point at More options for it", () => {
+		const createImage: StepSaveWrite = {
+			kind: "createImage",
+			imageId: "new-image:1",
+			stepId: "s1",
+			type: "PreImage",
+			entityAlias: "Before",
+			columns: [],
+			messagePropertyName: "Target",
+		};
+		expect(saveFailure({ saved: [UPDATE_STEP], failed: createImage, message: "The Image cannot be created.", notRun: [UPDATE_SECURE] })).toEqual({
+			title: "The save failed",
+			summary: "The step was saved. The Image Before and the secure configuration were not saved.",
+			message: "The Image cannot be created.",
+			inMoreOptions: false,
 		});
 	});
 

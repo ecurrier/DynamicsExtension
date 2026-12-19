@@ -18,6 +18,7 @@ import { MultiSelectPicker, SearchPicker } from "@/shared/components";
 import { type ConnectionTarget } from "@/shared/connections";
 import {
 	derivedStepName,
+	holdsTableColumns,
 	showsFilteringColumns,
 	type StepDraftProblems,
 	toExecutionOrder,
@@ -190,7 +191,7 @@ export const StepForm = ({
 	const pickTable = (value: string) => {
 		const table = tableFromPicker(value);
 		onChange(withStepTable(table));
-		if (table !== null && draft.filteringColumns.length > 0) {
+		if (table !== null && holdsTableColumns(draft)) {
 			void sources
 				.columnsOfTable(table)
 				.then(onChange)

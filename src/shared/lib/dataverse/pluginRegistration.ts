@@ -1,6 +1,9 @@
 import {
 	IMAGE_TYPE_CODES,
+	type ImageChanges,
+	type ImageCreate,
 	type ImageType,
+	type ImageUpdate,
 	type MessageTable,
 	type MessageTables,
 	type Registration,
@@ -75,7 +78,9 @@ const IMAGE_SELECT = [
 	"_sdkmessageprocessingstepid_value",
 ].join(",");
 
-const IMAGES_PATH = `sdkmessageprocessingstepimages?$select=${IMAGE_SELECT}`;
+const IMAGES = "sdkmessageprocessingstepimages";
+const IMAGES_PATH = `${IMAGES}?$select=${IMAGE_SELECT}`;
+const IMAGE_STEP_BIND = "sdkmessageprocessingstepid@odata.bind";
 
 const STEP_ENABLED = { statecode: 0, statuscode: 1 };
 const STEP_DISABLED = { statecode: 1, statuscode: 2 };
@@ -355,9 +360,48 @@ const requireWholeNumber = (value: number, label: string): number => {
 	return value;
 };
 
-const requireColumns = (columns: readonly string[]): string | null => {
-	const names = columns.map((column) => requireLogicalName(column, "Filtering Column"));
+const requireColumns = (columns: readonly string[], label = "Filtering Column"): string | null => {
+	const names = columns.map((column) => requireLogicalName(column, label));
 	return names.length > 0 ? names.join(",") : null;
+};
+
+const requireText = (value: string, label: string): string => {
+	if (value.trim() === "") {
+		throw new DataverseOperationError("InvalidArgument", `${label} is empty`);
+	}
+	return value;
+};
+
+const requireImageType = (type: ImageType): number => {
+	const code = IMAGE_TYPE_CODES[type] as number | undefined;
+	if (code === undefined) {
+		throw new DataverseOperationError("InvalidArgument", "Image type is not known");
+	}
+	return code;
+};
+
+const toImagePayload = (changes: ImageChanges): Record<string, unknown> => {
+	const payload: Record<string, unknown> = {};
+	if (changes.type !== undefined) {
+		payload.imagetype = requireImageType(changes.type);
+	}
+	if (changes.entityAlias !== undefined) {
+		payload.name = requireText(changes.entityAlias, "Entity alias");
+		payload.entityalias = changes.entityAlias;
+	}
+	if (changes.messagePropertyName !== undefined) {
+		payload.messagepropertyname = requireText(changes.messagePropertyName, "Message property name");
+	}
+	if (changes.columns !== undefined) {
+		payload.attributes = requireColumns(changes.columns, "Column");
+	}
+	return payload;
+};
+
+const toNewImagePayload = ({ stepId, type, entityAlias, columns, messagePropertyName }: ImageCreate): Record<string, unknown> => {
+	const step = bound("sdkmessageprocessingsteps", stepId, "Step");
+	const { attributes, ...payload } = toImagePayload({ type, entityAlias, messagePropertyName, columns });
+	return { [IMAGE_STEP_BIND]: step, ...payload, ...(attributes === null ? {} : { attributes }) };
 };
 
 const toStepPayload = (changes: StepChanges): Record<string, unknown> => {
@@ -487,6 +531,9 @@ export interface PluginRegistrationOperations {
 	createSecureConfiguration: (request: SecureConfigurationCreate) => Promise<{ id: string }>;
 	updateSecureConfiguration: (request: SecureConfigurationUpdate) => Promise<void>;
 	deleteSecureConfiguration: (request: SecureConfigurationRemoval) => Promise<void>;
+	createImage: (request: ImageCreate) => Promise<{ id: string }>;
+	updateImage: (update: ImageUpdate) => Promise<void>;
+	deleteImage: (request: { id: string }) => Promise<void>;
 	listMessages: () => Promise<StepMessage[]>;
 	listMessagesForTable: (request: { table: string }) => Promise<TableMessage[]>;
 	listTablesForMessage: (request: { messageId: string }) => Promise<MessageTables>;
@@ -587,6 +634,24 @@ export const pluginRegistrationOperations = (http: DataverseHttp): PluginRegistr
 		const secureConfigurationId = requireGuid(id, "Secure configuration");
 		await http.patch(`sdkmessageprocessingsteps(${step})`, { [SECURE_CONFIGURATION_BIND]: null });
 		await http.delete(`${SECURE_CONFIGURATIONS}(${secureConfigurationId})`);
+	},
+	createImage: async (request) => {
+		const created = await http.request<ImageRecord | undefined>("POST", IMAGES, toNewImagePayload(request), RETURN_REPRESENTATION);
+		const id = guidOrNull(created?.sdkmessageprocessingstepimageid);
+		if (!id) {
+			throw new Error("The platform did not return the new Image");
+		}
+		return { id };
+	},
+	updateImage: async ({ id, changes }) => {
+		const imageId = requireGuid(id, "Image");
+		const payload = toImagePayload(changes);
+		if (Object.keys(payload).length > 0) {
+			await http.patch(`${IMAGES}(${imageId})`, payload);
+		}
+	},
+	deleteImage: async ({ id }) => {
+		await http.delete(`${IMAGES}(${requireGuid(id, "Image")})`);
 	},
 	listMessages: async () => {
 		const [messages, customApis] = await Promise.all([getAllPages<MessageRecord>(http, MESSAGES_PATH), readCustomApis(http)]);

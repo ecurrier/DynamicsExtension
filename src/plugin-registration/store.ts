@@ -3,9 +3,16 @@ import { createStore, type StoreApi, useStore } from "zustand";
 
 import { type ConnectionTarget } from "@/shared/connections";
 import { applyStepDraftChange, NO_STEP_FILTERS } from "@/shared/lib/pluginRegistration";
-import { type RegistrationGrouping, type RegistrationStep, type RegistrationStepDetails, type StepDraftChange, type StepFilters } from "@/shared/types";
+import {
+	type RegistrationGrouping,
+	type RegistrationStep,
+	type RegistrationStepDetails,
+	type StepDraftChange,
+	type StepFilters,
+	type StepSaveWrite,
+} from "@/shared/types";
 
-import { isNarrowed, isStepKey, openedStepModal, type StepModal, type StepStateRun, withStepDetails } from "./lib";
+import { isNarrowed, isStepKey, openedStepModal, type StepModal, type StepStateRun, withSavedImages, withStepDetails } from "./lib";
 
 export type StepModalPatch = Partial<Pick<StepModal, "busy" | "failure" | "wrote" | "secureConfiguration">>;
 
@@ -34,6 +41,7 @@ export interface PluginRegistrationState {
 	changeStepDraft: (visit: number, change: StepDraftChange) => void;
 	patchStepModal: (visit: number, patch: StepModalPatch) => void;
 	loadStepDetails: (visit: number, details: RegistrationStepDetails | null) => void;
+	keepSavedImages: (visit: number, writes: { saved: readonly StepSaveWrite[]; created: ReadonlyMap<string, string> }) => void;
 }
 
 export interface PluginRegistrationInit {
@@ -96,6 +104,7 @@ export const createPluginRegistrationStore = ({ connection, grouping }: PluginRe
 		changeStepDraft: (visit, change) => set((state) => inVisit(state, visit, (modal) => ({ ...modal, draft: applyStepDraftChange(modal.draft, change) }))),
 		patchStepModal: (visit, patch) => set((state) => inVisit(state, visit, (modal) => ({ ...modal, ...patch }))),
 		loadStepDetails: (visit, details) => set((state) => inVisit(state, visit, (modal) => withStepDetails(modal, details))),
+		keepSavedImages: (visit, writes) => set((state) => inVisit(state, visit, (modal) => withSavedImages(modal, writes))),
 	}));
 };
 

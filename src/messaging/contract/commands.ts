@@ -28,6 +28,8 @@ import {
 	type FormDiagnostics,
 	type FormState,
 	type GeneratedUrls,
+	type ImageCreate,
+	type ImageUpdate,
 	type MessageTables,
 	type NamedFetchXml,
 	type PageContext,
@@ -183,6 +185,9 @@ export interface CommandMap {
 	"pluginRegistration.createSecureConfiguration": { args: SecureConfigurationCreate; result: { id: string }; kind: "mutation" };
 	"pluginRegistration.updateSecureConfiguration": { args: SecureConfigurationUpdate; result: void; kind: "mutation" };
 	"pluginRegistration.deleteSecureConfiguration": { args: SecureConfigurationRemoval; result: void; kind: "mutation" };
+	"pluginRegistration.createImage": { args: ImageCreate; result: { id: string }; kind: "mutation" };
+	"pluginRegistration.updateImage": { args: ImageUpdate; result: void; kind: "mutation" };
+	"pluginRegistration.deleteImage": { args: { id: string }; result: void; kind: "mutation" };
 	"pluginRegistration.listMessages": { args: void; result: StepMessage[]; kind: "query" };
 	"pluginRegistration.listMessagesForTable": { args: { table: string }; result: TableMessage[]; kind: "query" };
 	"pluginRegistration.listTablesForMessage": { args: { messageId: string }; result: MessageTables; kind: "query" };

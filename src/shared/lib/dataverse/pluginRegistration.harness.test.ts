@@ -477,3 +477,140 @@ describe("the harness stubs and routes for saving and deleting a step", () => {
 		await expect(stubs.invoke("pluginRegistration.deleteStep", { id: MISSING_STEP })).rejects.toThrow("Does Not Exist");
 	});
 });
+
+describe("the harness stubs and routes for the Images of a step", () => {
+	const ORIGIN = "https://contoso-dev.crm.dynamics.com";
+	const STEP = "00000000-0000-4000-8000-000000004002";
+	const STEP_WITH_TWO = "00000000-0000-4000-8000-000000004005";
+	const CREATE_STEP = "00000000-0000-4000-8000-000000004003";
+	const MISSING_STEP = "00000000-0000-4000-8000-000000004999";
+	const PRE_IMAGE = "00000000-0000-4000-8000-000000004400";
+	const POST_IMAGE = "00000000-0000-4000-8000-000000004402";
+	const MISSING_IMAGE = "00000000-0000-4000-8000-000000004499";
+	const IMAGE_LINE = /^\[harness\] (POST|PATCH|DELETE) sdkmessageprocessingstepimages/;
+
+	const pair = (search = "") => {
+		const stubs = loadHarnessShim({ search });
+		const routes = loadHarnessShim({ search });
+		const overRoutes = pluginRegistrationOperations(createDataverseHttp({ origin: ORIGIN, fetchImpl: routes.fetch }));
+		const sameStep = async (id: string) => {
+			const [stubbed, fetched] = await Promise.all([stubs.invoke("pluginRegistration.getStep", { id }), overRoutes.getStep({ id })]);
+			expect(fetched).toEqual(stubbed);
+			return fetched;
+		};
+		const sameRequests = () => {
+			const requests = (shim: typeof stubs) => shim.logs.filter((line) => IMAGE_LINE.test(line));
+			expect(requests(routes)).toEqual(requests(stubs));
+			return requests(routes);
+		};
+		return { stubs, overRoutes, sameStep, sameRequests };
+	};
+
+	it("creates an Image the same way, with the same POST body", async () => {
+		const { stubs, overRoutes, sameStep, sameRequests } = pair();
+		const create = { stepId: STEP, type: "PreImage" as const, entityAlias: "Before", columns: ["name", "creditlimit"], messagePropertyName: "Target" };
+		const [stubbed, fetched] = await Promise.all([stubs.invoke("pluginRegistration.createImage", create), overRoutes.createImage(create)]);
+		expect(fetched).toEqual(stubbed);
+		expect((await sameStep(STEP))?.images).toEqual([
+			{
+				id: PRE_IMAGE,
+				type: "PreImage",
+				name: "PreImage",
+				entityAlias: "PreImage",
+				columns: ["creditlimit", "creditonhold", "name"],
+				messagePropertyName: "Target",
+			},
+			{ id: fetched.id, type: "PreImage", name: "Before", entityAlias: "Before", columns: ["name", "creditlimit"], messagePropertyName: "Target" },
+		]);
+		const body = {
+			"sdkmessageprocessingstepid@odata.bind": `/sdkmessageprocessingsteps(${STEP})`,
+			imagetype: 0,
+			name: "Before",
+			entityalias: "Before",
+			messagepropertyname: "Target",
+			attributes: "name,creditlimit",
+		};
+		expect(sameRequests()).toEqual([`[harness] POST sdkmessageprocessingstepimages ${JSON.stringify(body)}`]);
+	});
+
+	it("creates an Image with every Column on a Create step, and the list shows the warning", async () => {
+		const { stubs, overRoutes, sameStep } = pair();
+		const create = { stepId: CREATE_STEP, type: "PostImage" as const, entityAlias: "After", columns: [], messagePropertyName: "Id" };
+		await stubs.invoke("pluginRegistration.createImage", create);
+		await overRoutes.createImage(create);
+		expect((await sameStep(CREATE_STEP))?.images).toMatchObject([{ type: "PostImage", entityAlias: "After", columns: [], messagePropertyName: "Id" }]);
+		const [stubbed, fetched] = await Promise.all([stubs.invoke("pluginRegistration.getRegistration", undefined), overRoutes.getRegistration()]);
+		expect(fetched).toEqual(stubbed);
+		const step = fetched.steps.find((candidate) => candidate.id === CREATE_STEP);
+		expect(step ? stepWarnings(step, fetched) : []).toEqual(["imageWithAllColumns"]);
+	});
+
+	it("changes and removes an Image the same way, with the same requests", async () => {
+		const { stubs, overRoutes, sameStep, sameRequests } = pair();
+		const updates = [
+			{ id: PRE_IMAGE, changes: { columns: ["name"] } },
+			{
+				id: POST_IMAGE,
+				changes: { type: "Both" as const, entityAlias: "After", columns: ["name", "creditlimit"], messagePropertyName: "EntityMoniker" },
+			},
+			{ id: POST_IMAGE, changes: { columns: [] } },
+		];
+		for (const update of updates) {
+			await stubs.invoke("pluginRegistration.updateImage", update);
+			await overRoutes.updateImage(update);
+		}
+		expect((await sameStep(STEP))?.images).toMatchObject([{ id: PRE_IMAGE, columns: ["name"] }]);
+		expect((await sameStep(STEP_WITH_TWO))?.images[1]).toEqual({
+			id: POST_IMAGE,
+			type: "Both",
+			name: "After",
+			entityAlias: "After",
+			columns: [],
+			messagePropertyName: "EntityMoniker",
+		});
+		await stubs.invoke("pluginRegistration.deleteImage", { id: POST_IMAGE });
+		await overRoutes.deleteImage({ id: POST_IMAGE });
+		expect((await sameStep(STEP_WITH_TWO))?.images.map((image) => image.entityAlias)).toEqual(["PreImage"]);
+		expect(sameRequests()).toEqual([
+			`[harness] PATCH sdkmessageprocessingstepimages(${PRE_IMAGE}) {"attributes":"name"}`,
+			`[harness] PATCH sdkmessageprocessingstepimages(${POST_IMAGE}) {"imagetype":2,"name":"After","entityalias":"After","messagepropertyname":"EntityMoniker","attributes":"name,creditlimit"}`,
+			`[harness] PATCH sdkmessageprocessingstepimages(${POST_IMAGE}) {"attributes":null}`,
+			`[harness] DELETE sdkmessageprocessingstepimages(${POST_IMAGE})`,
+		]);
+	});
+
+	it("answers that a step or an Image does not exist", async () => {
+		const { stubs, overRoutes } = pair();
+		const create = { stepId: MISSING_STEP, type: "PreImage" as const, entityAlias: "Before", columns: [], messagePropertyName: "Target" };
+		await expect(stubs.invoke("pluginRegistration.createImage", create)).rejects.toThrow("Does Not Exist");
+		await expect(overRoutes.createImage(create)).rejects.toThrow("Does Not Exist");
+		await expect(stubs.invoke("pluginRegistration.updateImage", { id: MISSING_IMAGE, changes: { columns: [] } })).rejects.toThrow("Does Not Exist");
+		await expect(overRoutes.updateImage({ id: MISSING_IMAGE, changes: { columns: [] } })).rejects.toThrow("Does Not Exist");
+		await expect(stubs.invoke("pluginRegistration.deleteImage", { id: MISSING_IMAGE })).rejects.toThrow("Does Not Exist");
+		await expect(overRoutes.deleteImage({ id: MISSING_IMAGE })).rejects.toThrow("Does Not Exist");
+	});
+
+	it("refuses every write of the Images of the step named by the parameter, and no other", async () => {
+		const { stubs, overRoutes, sameStep } = pair("?registrationFailImage=4005");
+		const refusal = "The Images of the step";
+		const create = { stepId: STEP_WITH_TWO, type: "PreImage" as const, entityAlias: "Before", columns: [], messagePropertyName: "Target" };
+		const update = { id: POST_IMAGE, changes: { columns: ["name"] } };
+		await expect(stubs.invoke("pluginRegistration.createImage", create)).rejects.toThrow(refusal);
+		await expect(overRoutes.createImage(create)).rejects.toThrow(refusal);
+		await expect(stubs.invoke("pluginRegistration.updateImage", update)).rejects.toThrow(refusal);
+		await expect(overRoutes.updateImage(update)).rejects.toThrow(refusal);
+		await expect(stubs.invoke("pluginRegistration.deleteImage", { id: POST_IMAGE })).rejects.toThrow(refusal);
+		await expect(overRoutes.deleteImage({ id: POST_IMAGE })).rejects.toThrow(refusal);
+		await stubs.invoke("pluginRegistration.updateStep", { id: STEP_WITH_TWO, changes: { executionOrder: 3 } });
+		await overRoutes.updateStep({ id: STEP_WITH_TWO, changes: { executionOrder: 3 } });
+		const step = await sameStep(STEP_WITH_TWO);
+		expect(step).toMatchObject({ executionOrder: 3 });
+		expect(step?.images.map((image) => [image.entityAlias, image.columns.length])).toEqual([
+			["PreImage", 2],
+			["PostImage", 0],
+		]);
+		await stubs.invoke("pluginRegistration.updateImage", { id: PRE_IMAGE, changes: { columns: [] } });
+		await overRoutes.updateImage({ id: PRE_IMAGE, changes: { columns: [] } });
+		expect((await sameStep(STEP))?.images).toMatchObject([{ id: PRE_IMAGE, columns: [] }]);
+	});
+});

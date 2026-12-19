@@ -236,8 +236,31 @@ export interface SecureConfigurationRemoval {
 	id: string;
 }
 
+export interface ImageCreate {
+	stepId: string;
+	type: ImageType;
+	entityAlias: string;
+	columns: string[];
+	messagePropertyName: string;
+}
+
+export interface ImageChanges {
+	type?: ImageType;
+	entityAlias?: string;
+	columns?: string[];
+	messagePropertyName?: string;
+}
+
+export interface ImageUpdate {
+	id: string;
+	changes: ImageChanges;
+}
+
 export type StepSaveWrite =
 	| ({ kind: "updateStep" } & StepUpdate)
+	| ({ kind: "createImage"; imageId: string } & ImageCreate)
+	| ({ kind: "updateImage"; entityAlias: string } & ImageUpdate)
+	| { kind: "deleteImage"; id: string; entityAlias: string }
 	| ({ kind: "createSecureConfiguration" } & SecureConfigurationCreate)
 	| ({ kind: "updateSecureConfiguration" } & SecureConfigurationUpdate)
 	| ({ kind: "deleteSecureConfiguration" } & SecureConfigurationRemoval);

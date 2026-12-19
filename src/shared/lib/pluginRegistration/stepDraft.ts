@@ -11,6 +11,7 @@ import {
 } from "@/shared/types";
 
 import { takesFilteringColumns } from "./filteringColumns";
+import { type ImageProblems, imageProblems, imagesWithColumnsOf, rebaseStepImages, stepImagesToSave } from "./stepImages";
 import { derivedStepName, isDerivedStepName } from "./stepName";
 
 export const STEP_TEXT_LIMIT = 256;
@@ -19,7 +20,7 @@ export const EXECUTION_ORDER_LIMIT = 2_147_483_647;
 
 export type StepDraftField = "table" | "executionOrder" | "name" | "description";
 
-export type StepDraftProblems = Partial<Record<StepDraftField, string>>;
+export type StepDraftProblems = Partial<Record<StepDraftField, string>> & { images?: ImageProblems };
 
 export type StepBinding =
 	| { state: "unchanged" }
@@ -77,8 +78,15 @@ export const withTableColumns =
 		}
 		const known = new Set(columns);
 		const kept = draft.filteringColumns.filter((column) => known.has(column));
-		return kept.length === draft.filteringColumns.length ? {} : { filteringColumns: kept };
+		const images = imagesWithColumnsOf(draft.images, known);
+		return {
+			...(kept.length === draft.filteringColumns.length ? {} : { filteringColumns: kept }),
+			...(images === draft.images ? {} : { images }),
+		};
 	};
+
+export const holdsTableColumns = (draft: Pick<StepDraft, "filteringColumns" | "images">): boolean =>
+	draft.filteringColumns.length > 0 || draft.images.some((image) => image.columns.length > 0);
 
 export const withStepStage = (draft: StepDraft, stage: number): Partial<StepDraft> => ({
 	stage,
@@ -197,8 +205,20 @@ export const stepChanges = ({ original, draft, binding }: { original: Registrati
 
 export const hasStepChanges = (changes: StepChanges): boolean => Object.keys(changes).length > 0;
 
-export const stepDraftProblems = ({ draft, binding }: { draft: StepDraft; binding: StepBinding }): StepDraftProblems => {
+export const stepDraftProblems = ({
+	draft,
+	binding,
+	original,
+}: {
+	draft: StepDraft;
+	binding: StepBinding;
+	original?: Pick<RegistrationStep, "message" | "stage" | "images"> | null;
+}): StepDraftProblems => {
 	const problems: StepDraftProblems = {};
+	const images = imageProblems({ draft, original });
+	if (Object.keys(images).length > 0) {
+		problems.images = images;
+	}
 	if (binding.state === "unavailable") {
 		problems.table = binding.problem;
 	}
@@ -225,10 +245,12 @@ export const stepFromDraft = ({
 	original,
 	draft,
 	hasSecureConfiguration,
+	createdImages,
 }: {
 	original: RegistrationStep;
 	draft: StepDraft;
 	hasSecureConfiguration: boolean;
+	createdImages?: ReadonlyMap<string, string>;
 }): RegistrationStep => ({
 	...original,
 	name: nameChanged(original, draft) ? stepNameToSave(draft) : original.name,
@@ -245,7 +267,7 @@ export const stepFromDraft = ({
 	asyncAutoDelete: draft.asyncAutoDelete,
 	unsecureConfiguration: textOrNull(draft.unsecureConfiguration),
 	hasSecureConfiguration,
-	images: draft.images,
+	images: stepImagesToSave({ original, draft, created: createdImages }),
 });
 
 const sameValue = (left: unknown, right: unknown): boolean => JSON.stringify(left) === JSON.stringify(right);
@@ -257,5 +279,6 @@ export const rebaseStepDraft = ({ draft, before, after }: { draft: StepDraft; be
 	for (const key of Object.keys(draft) as (keyof StepDraft)[]) {
 		rebased[key] = sameValue(draft[key], previous[key]) ? next[key] : draft[key];
 	}
+	rebased.images = rebaseStepImages({ draft: draft.images, before: before.images, after: after.images });
 	return rebased as StepDraft;
 };

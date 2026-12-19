@@ -71,10 +71,24 @@ export const useStepModal = (gateway: PluginRegistrationGateway) => {
 	);
 
 	const execute = useCallback(
-		(write: StepSaveWrite): Promise<unknown> => {
+		(write: StepSaveWrite, createdImages: Map<string, string>): Promise<unknown> => {
 			switch (write.kind) {
 				case "updateStep":
 					return gateway.ops.updateStep({ id: write.id, changes: write.changes });
+				case "createImage":
+					return gateway.ops
+						.createImage({
+							stepId: write.stepId,
+							type: write.type,
+							entityAlias: write.entityAlias,
+							columns: write.columns,
+							messagePropertyName: write.messagePropertyName,
+						})
+						.then(({ id }) => createdImages.set(write.imageId, id));
+				case "updateImage":
+					return gateway.ops.updateImage({ id: write.id, changes: write.changes });
+				case "deleteImage":
+					return gateway.ops.deleteImage({ id: write.id });
 				case "createSecureConfiguration":
 					return gateway.ops.createSecureConfiguration({ stepId: write.stepId, value: write.value });
 				case "updateSecureConfiguration":
@@ -94,18 +108,20 @@ export const useStepModal = (gateway: PluginRegistrationGateway) => {
 			}
 			const { visit, stepId, original, draft } = modal;
 			store.getState().patchStepModal(visit, { busy: "saving", failure: null });
-			const outcome = await runStepSave(writes, execute);
+			const createdImages = new Map<string, string>();
+			const outcome = await runStepSave(writes, (write) => execute(write, createdImages));
 			if (!outcome.failed) {
 				const hasSecureConfiguration = hasSecureConfigurationAfter({
 					known: original.hasSecureConfiguration,
 					loaded: loadedSecureConfiguration(modal.secureConfiguration),
 					draft: draft.secureConfiguration,
 				});
-				showRegistration((registration) => withStep(registration, stepFromDraft({ original, draft, hasSecureConfiguration })));
+				showRegistration((registration) => withStep(registration, stepFromDraft({ original, draft, hasSecureConfiguration, createdImages })));
 				toast.success(SAVED_TOAST);
 				store.getState().closeStepModal(visit);
 				return;
 			}
+			store.getState().keepSavedImages(visit, { saved: outcome.saved, created: createdImages });
 			const { read, details } = await readStep(visit, stepId);
 			showRegistration((registration) => {
 				if (!read) {
