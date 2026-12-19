@@ -6,6 +6,7 @@ import { loadHarnessShim } from "@/test/harnessShim";
 
 import { createDataverseHttp } from "./http";
 import { pluginRegistrationOperations } from "./pluginRegistration";
+import { queryOperations } from "./query";
 
 const shim = loadHarnessShim();
 const operations = pluginRegistrationOperations(createDataverseHttp({ origin: "https://contoso-dev.crm.dynamics.com", fetchImpl: shim.fetch }));
@@ -135,5 +136,156 @@ describe("the harness stub and route for a step's state", () => {
 	it("refuses nothing without the parameter", async () => {
 		await expect(operations.setStepState({ ids: [REFUSED_STEP], enabled: false })).resolves.toEqual({ updated: 1, failed: [] });
 		await expect(shim.invoke("pluginRegistration.setStepState", { ids: [REFUSED_STEP], enabled: true })).resolves.toEqual({ updated: 1, failed: [] });
+	});
+});
+
+describe("the harness messages, filters and Tables behind the step pickers", () => {
+	const SEEDED_TABLES = ["account", "contact", "opportunity", "salesorder"];
+	const CUSTOM_API_MESSAGES = [
+		"contoso_CalculateCreditScore",
+		"contoso_CloseOpportunityAsWon",
+		"contoso_GetExchangeRate",
+		"contoso_ImportPriceList",
+		"contoso_MergeDuplicateContacts",
+		"contoso_NotifyWarehouse",
+		"contoso_RecalculateOrderTotals",
+		"contoso_SendOrderConfirmation",
+		"contoso_SyncToErp",
+		"contoso_ValidateAddress",
+		"fabrikam_GetShippingQuote",
+		"fabrikam_SyncOrders",
+	];
+	const requests: string[] = [];
+	const counted = loadHarnessShim();
+	const countingFetch: typeof fetch = (input, init) => {
+		requests.push(decodeURIComponent(String(input)).split("/api/data/v9.2/")[1] ?? "");
+		return counted.fetch(input, init);
+	};
+	const http = createDataverseHttp({ origin: "https://contoso-dev.crm.dynamics.com", fetchImpl: countingFetch });
+	const overRoutes = pluginRegistrationOperations(http);
+	const tablesOverRoutes = queryOperations(http);
+	const messageNamed = async (name: string) => {
+		const message = (await overRoutes.listMessages()).find((candidate) => candidate.name === name);
+		if (!message) {
+			throw new Error(`The harness has no message named ${name}`);
+		}
+		return message;
+	};
+
+	it("answers listMessages the same way over both Connections, from two pages of messages", async () => {
+		requests.length = 0;
+		const [stubbed, fetched] = await Promise.all([counted.invoke("pluginRegistration.listMessages", undefined), overRoutes.listMessages()]);
+		expect(fetched).toEqual(stubbed);
+		expect(requests.filter((path) => path.startsWith("sdkmessages?"))).toHaveLength(2);
+		expect(requests.filter((path) => path.startsWith("customapis?"))).toHaveLength(1);
+	});
+
+	it("holds 170 messages of the platform and a dozen Custom API messages, and none that takes no steps", async () => {
+		const messages = await overRoutes.listMessages();
+		const names = messages.map((message) => message.name);
+		expect(messages.filter((message) => !message.isCustomApi)).toHaveLength(170);
+		expect(messages.filter((message) => message.isCustomApi).map((message) => message.name)).toEqual(CUSTOM_API_MESSAGES);
+		expect(new Set(messages.map((message) => message.id)).size).toBe(182);
+		expect(names).toEqual(expect.arrayContaining(["Create", "Update", "UpdateMultiple", "Delete", "Win", "PublishAll"]));
+		for (const absent of [
+			"Execute",
+			"SetStateDynamicEntity",
+			"RemoveRelated",
+			"SetRelated",
+			"RetrieveTimelineWallRecords",
+			"RetrieveEntity",
+			"RetrieveAttribute",
+			"UpsertMultiple",
+			"contoso_InternalRecalculate",
+		]) {
+			expect(names).not.toContain(absent);
+		}
+	});
+
+	it("answers listMessagesForTable the same way for the four seeded Tables, each filter with its own id", async () => {
+		const pairs = await Promise.all(
+			SEEDED_TABLES.map(async (table) => ({
+				table,
+				stubbed: await counted.invoke("pluginRegistration.listMessagesForTable", { table }),
+				fetched: await overRoutes.listMessagesForTable({ table }),
+			}))
+		);
+		for (const { fetched, stubbed } of pairs) {
+			expect(fetched).toEqual(stubbed);
+			expect(fetched.map((message) => message.name)).toEqual(expect.arrayContaining(["Create", "Update", "Delete"]));
+			expect(fetched.map((message) => message.name)).not.toContain("SetStateDynamicEntity");
+			expect(fetched.map((message) => message.name)).not.toContain("RetrieveTimelineWallRecords");
+		}
+		const filterIds = pairs.flatMap(({ fetched }) => fetched.map((message) => message.filterId));
+		expect(new Set(filterIds).size).toBe(filterIds.length);
+		const namesOf = (table: string) => pairs.find((pair) => pair.table === table)?.fetched.map((message) => message.name) ?? [];
+		expect(namesOf("opportunity")).toEqual(expect.arrayContaining(["Win", "Lose", "contoso_CloseOpportunityAsWon"]));
+		expect(namesOf("salesorder")).toEqual(expect.arrayContaining(["FulfillSalesOrder", "contoso_RecalculateOrderTotals"]));
+		expect(namesOf("account")).toEqual(expect.arrayContaining(["Merge", "contoso_CalculateCreditScore"]));
+		expect(namesOf("salesorder")).not.toContain("Win");
+		expect(pairs.map(({ fetched }) => fetched.length)).toEqual([22, 22, 28, 28]);
+		await expect(overRoutes.listMessagesForTable({ table: "lead" })).resolves.toEqual([]);
+		await expect(counted.invoke("pluginRegistration.listMessagesForTable", { table: "lead" })).resolves.toEqual([]);
+	});
+
+	it("answers listTablesForMessage the same way for every message", async () => {
+		const messages = await overRoutes.listMessages();
+		const pairs = await Promise.all(
+			messages.map(async (message) => ({
+				message,
+				stubbed: await counted.invoke("pluginRegistration.listTablesForMessage", { messageId: message.id }),
+				fetched: await overRoutes.listTablesForMessage({ messageId: message.id }),
+			}))
+		);
+		for (const { fetched, stubbed } of pairs) {
+			expect(fetched).toEqual(stubbed);
+		}
+		const withTables = pairs.filter(({ fetched }) => fetched.tables.length > 0);
+		expect(withTables.every(({ fetched }) => !fetched.allowsNoTable)).toBe(true);
+		expect(pairs.filter(({ fetched }) => fetched.allowsNoTable && fetched.noTableFilterId !== null)).toHaveLength(140);
+		expect(pairs.filter(({ fetched }) => fetched.allowsNoTable && fetched.noTableFilterId === null).map(({ message }) => message.name)).toEqual([
+			"contoso_ImportPriceList",
+			"contoso_NotifyWarehouse",
+			"fabrikam_GetShippingQuote",
+		]);
+	});
+
+	it("tells a message that needs a Table from one that has none", async () => {
+		const [create, win, publishAll, unbound] = await Promise.all(["Create", "Win", "PublishAll", "contoso_NotifyWarehouse"].map(messageNamed));
+		const tablesOf = async (messageId: string | undefined) => overRoutes.listTablesForMessage({ messageId: messageId ?? "" });
+		const forCreate = await tablesOf(create?.id);
+		expect(forCreate.tables.map((entry) => entry.table)).toEqual(SEEDED_TABLES);
+		expect(forCreate).toMatchObject({ allowsNoTable: false, noTableFilterId: null });
+		expect((await tablesOf(win?.id)).tables.map((entry) => entry.table)).toEqual(["opportunity"]);
+		const forPublishAll = await tablesOf(publishAll?.id);
+		expect(forPublishAll).toMatchObject({ tables: [], allowsNoTable: true });
+		expect(forPublishAll.noTableFilterId).toMatch(/^00000000-0000-4000-8000-0000000\d{5}$/);
+		expect(await tablesOf(unbound?.id)).toEqual({ tables: [], allowsNoTable: true, noTableFilterId: null });
+		const createOfAccount = (await overRoutes.listMessagesForTable({ table: "account" })).find((message) => message.name === "Create");
+		expect(createOfAccount?.id).toBe(create?.id);
+		expect(forCreate.tables.find((entry) => entry.table === "account")?.filterId).toBe(createOfAccount?.filterId);
+	});
+
+	it("refuses a read of every message filter", async () => {
+		const response = await counted.fetch("https://contoso-dev.crm.dynamics.com/api/data/v9.2/sdkmessagefilters?$select=sdkmessagefilterid");
+		expect(response.status).toBe(400);
+	});
+
+	it("gives every seeded Table a display name and the Columns its steps name, over both Connections", async () => {
+		const [stubbedTables, fetchedTables] = await Promise.all([counted.invoke("query.listTables", undefined), tablesOverRoutes.listTables()]);
+		expect(fetchedTables).toEqual(stubbedTables);
+		const displayNames = Object.fromEntries(fetchedTables.map((table) => [table.logicalName, table.displayName]));
+		expect(displayNames).toMatchObject({ account: "Account", contact: "Contact", opportunity: "Opportunity", salesorder: "Order" });
+		const { steps } = await overRoutes.getRegistration();
+		for (const logicalName of SEEDED_TABLES) {
+			const [stubbed, fetched] = await Promise.all([counted.invoke("query.getTable", { logicalName }), tablesOverRoutes.getTable({ logicalName })]);
+			expect(fetched).toEqual(stubbed);
+			const columns = new Set(fetched.columns.map((column) => column.logicalName));
+			const named = steps
+				.filter((step) => step.table === logicalName)
+				.flatMap((step) => [...step.filteringColumns, ...step.images.flatMap((image) => image.columns)]);
+			expect(named.length).toBeGreaterThan(0);
+			expect(named.filter((column) => !columns.has(column))).toEqual([]);
+		}
 	});
 });

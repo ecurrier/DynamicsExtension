@@ -1,4 +1,4 @@
-export interface PickerOption {
+export interface SearchPickerOption {
 	readonly value: string;
 	readonly text: string;
 	readonly secondary?: string;
@@ -8,7 +8,7 @@ export interface PickerOption {
 export interface PickerSearch {
 	readonly needle: string;
 	readonly matches: number;
-	readonly visible: readonly PickerOption[];
+	readonly visible: readonly SearchPickerOption[];
 	readonly more: number;
 }
 
@@ -21,7 +21,7 @@ export const PICKER_RENDER_CAP = 50;
 
 export const pickerNeedle = (query: string): string => query.trim().toLowerCase();
 
-const rankOf = (option: PickerOption, needle: string): number => {
+const rankOf = (option: SearchPickerOption, needle: string): number => {
 	const index = option.text.toLowerCase().indexOf(needle);
 	if (index === 0) {
 		return 0;
@@ -32,19 +32,19 @@ const rankOf = (option: PickerOption, needle: string): number => {
 	return [option.secondary ?? "", ...(option.keys ?? [])].some((key) => key.toLowerCase().includes(needle)) ? 2 : -1;
 };
 
-export const rankPickerOptions = (options: readonly PickerOption[], query: string): readonly PickerOption[] => {
+export const rankPickerOptions = (options: readonly SearchPickerOption[], query: string): readonly SearchPickerOption[] => {
 	const needle = pickerNeedle(query);
 	if (needle === "") {
 		return options;
 	}
-	const ranks: PickerOption[][] = [[], [], []];
+	const ranks: SearchPickerOption[][] = [[], [], []];
 	for (const option of options) {
 		ranks[rankOf(option, needle)]?.push(option);
 	}
 	return ranks.flat();
 };
 
-export const searchPicker = (options: readonly PickerOption[], query: string, selected: string | null = null, cap = PICKER_RENDER_CAP): PickerSearch => {
+export const searchPicker = (options: readonly SearchPickerOption[], query: string, selected: string | null = null, cap = PICKER_RENDER_CAP): PickerSearch => {
 	const needle = pickerNeedle(query);
 	const ranked = rankPickerOptions(options, needle);
 	const capped = ranked.slice(0, cap);

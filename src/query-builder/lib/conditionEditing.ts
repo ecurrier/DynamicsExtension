@@ -1,3 +1,4 @@
+import { type SearchPickerOption } from "@/shared/lib";
 import {
 	attributeValue,
 	createElement,
@@ -19,7 +20,6 @@ import {
 import { type QueryColumn } from "@/shared/types";
 
 import { attributeSteps, editAt, type EditStep, elementAtPath } from "./attributeEdits";
-import { type PickerOption } from "./pickerSearch";
 import { type NamesLead } from "./rowSummary";
 import { type ChangeResult } from "./treeEdits";
 
@@ -64,7 +64,7 @@ export const conditionOperators = (column: QueryColumn | undefined): readonly Op
 	return candidates.filter((operator) => !operator.deprecated && !(operator.requiresTime && column?.dateOnly === true));
 };
 
-export const operatorOptions = (column: QueryColumn | undefined): PickerOption[] =>
+export const operatorOptions = (column: QueryColumn | undefined): SearchPickerOption[] =>
 	conditionOperators(column).map((operator) => ({
 		value: operator.name,
 		text: operator.name,
@@ -269,7 +269,7 @@ export const setConditionLookup = (document: FetchXmlDocument, path: NodePath, l
 	]);
 };
 
-export const valueOfOptions = (document: FetchXmlDocument, path: NodePath, metadata: QueryMetadata, lead: NamesLead): PickerOption[] =>
+export const valueOfOptions = (document: FetchXmlDocument, path: NodePath, metadata: QueryMetadata, lead: NamesLead): SearchPickerOption[] =>
 	valueOfColumns(document, path, metadata)
 		.filter((entry) => entry.column.attributeOf === null)
 		.map((entry) => {

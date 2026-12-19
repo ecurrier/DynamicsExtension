@@ -50,6 +50,19 @@ describe("pluginRegistrationGateway", () => {
 		expect(gateway.key("getRegistration")).toEqual(["page", 4, "pluginRegistration.getRegistration", null]);
 	});
 
+	it("sends the reads behind the step pickers to the page", async () => {
+		mocks.invoke.mockClear();
+		const gateway = createGateway(pluginRegistrationGateway, { kind: "page", tabId: 4, ready: true });
+		await gateway.ops.listMessages();
+		await gateway.ops.listMessagesForTable({ table: "account" });
+		await gateway.ops.listTablesForMessage({ messageId: STEP });
+		expect(mocks.invoke.mock.calls).toEqual([
+			[4, "pluginRegistration.listMessages", undefined, { timeoutMs: 90_000 }],
+			[4, "pluginRegistration.listMessagesForTable", { table: "account" }, { timeoutMs: undefined }],
+			[4, "pluginRegistration.listTablesForMessage", { messageId: STEP }, { timeoutMs: undefined }],
+		]);
+	});
+
 	it("reads the Registration over the Environment's own http", async () => {
 		const { http, calls } = createFakeHttp({ "?": { value: [] } });
 		fake.http = http;
@@ -61,5 +74,16 @@ describe("pluginRegistrationGateway", () => {
 		expect(mocks.getEnvironmentHttp).toHaveBeenLastCalledWith(environment, { timeoutMs: 120_000 });
 		expect(calls[5]).toMatchObject({ method: "PATCH", path: `sdkmessageprocessingsteps(${STEP})`, body: { statecode: 0, statuscode: 1 } });
 		expect(gateway.key("getStep", { id: STEP })).toEqual(["connection", "env-1", "pluginRegistration.getStep", { id: STEP }]);
+	});
+
+	it("reads the messages and their Tables over the Environment's own http", async () => {
+		const { http, calls } = createFakeHttp({ "?": { value: [] } });
+		fake.http = http;
+		const gateway = createGateway(pluginRegistrationGateway, { kind: "environment", environment });
+		await expect(gateway.ops.listMessages()).resolves.toEqual([]);
+		expect(mocks.getEnvironmentHttp).toHaveBeenLastCalledWith(environment, { timeoutMs: 90_000 });
+		await expect(gateway.ops.listMessagesForTable({ table: "account" })).resolves.toEqual([]);
+		await expect(gateway.ops.listTablesForMessage({ messageId: STEP })).resolves.toEqual({ tables: [], allowsNoTable: true, noTableFilterId: null });
+		expect(calls.map((call) => call.path.split("?")[0])).toEqual(["sdkmessages", "customapis", "sdkmessagefilters", "sdkmessagefilters"]);
 	});
 });

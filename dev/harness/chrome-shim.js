@@ -330,6 +330,18 @@
 			const step = pluginSteps.find((candidate) => path.includes(candidate.id));
 			return step ? jsonResponse(toStepRecord(step)) : jsonResponse({ error: { message: "Not found" } }, 404);
 		}
+		if (path.startsWith("sdkmessages?")) {
+			return jsonResponse(messageRecordsPage(path, url));
+		}
+		if (path.startsWith("customapis?")) {
+			return jsonResponse({ value: customApiRecords() });
+		}
+		if (path.startsWith("sdkmessagefilters?")) {
+			const filters = messageFilterRecords(path);
+			return filters
+				? jsonResponse({ value: filters })
+				: jsonResponse({ error: { code: "0x0", message: "harness: read sdkmessagefilters for one Table or one message, never the whole table" } }, 400);
+		}
 		if (path.startsWith("pluginassemblies?")) {
 			return jsonResponse({ value: pluginAssemblies.map(toAssemblyRecord) });
 		}
@@ -860,6 +872,346 @@
 				}))
 			);
 
+	const REGISTRATION_TABLES = ["account", "contact", "opportunity", "salesorder"];
+	const NO_TABLE_CODE = "none";
+	const STEP_MESSAGE_TABLES = {
+		AddUserToRecordTeam: REGISTRATION_TABLES,
+		Assign: REGISTRATION_TABLES,
+		Associate: REGISTRATION_TABLES,
+		CalculateActualValueOpportunity: ["opportunity"],
+		CalculatePrice: ["opportunity", "salesorder"],
+		CancelSalesOrder: ["salesorder"],
+		ConvertSalesOrderToInvoice: ["salesorder"],
+		Create: REGISTRATION_TABLES,
+		CreateMultiple: REGISTRATION_TABLES,
+		Delete: REGISTRATION_TABLES,
+		Disassociate: REGISTRATION_TABLES,
+		FulfillSalesOrder: ["salesorder"],
+		GenerateInvoiceFromOpportunity: ["opportunity"],
+		GenerateQuoteFromOpportunity: ["opportunity"],
+		GenerateSalesOrderFromOpportunity: ["opportunity"],
+		GetSalesOrderProductsFromOpportunity: ["salesorder"],
+		GrantAccess: REGISTRATION_TABLES,
+		LockSalesOrderPricing: ["salesorder"],
+		Lose: ["opportunity"],
+		Merge: ["account", "contact"],
+		ModifyAccess: REGISTRATION_TABLES,
+		RemoveUserFromRecordTeam: REGISTRATION_TABLES,
+		Retrieve: REGISTRATION_TABLES,
+		RetrieveMultiple: REGISTRATION_TABLES,
+		RetrievePrincipalAccess: REGISTRATION_TABLES,
+		RetrieveSharedPrincipalsAndAccess: REGISTRATION_TABLES,
+		RevokeAccess: REGISTRATION_TABLES,
+		Rollup: ["account", "contact", "opportunity"],
+		SetState: REGISTRATION_TABLES,
+		UnlockSalesOrderPricing: ["salesorder"],
+		Update: REGISTRATION_TABLES,
+		UpdateMultiple: REGISTRATION_TABLES,
+		Upsert: REGISTRATION_TABLES,
+		Win: ["opportunity"],
+	};
+	const STEP_MESSAGE_NAMES = [
+		"AddItemCampaign",
+		"AddItemCampaignActivity",
+		"AddListMembersList",
+		"AddMemberList",
+		"AddMembersTeam",
+		"AddPrincipalToQueue",
+		"AddPrivilegesRole",
+		"AddProductToKit",
+		"AddRecurrence",
+		"AddSolutionComponent",
+		"AddSubstituteProduct",
+		"AddToQueue",
+		"AddUserToRecordTeam",
+		"ApplyRecordCreationAndUpdateRule",
+		"ApplyRoutingRule",
+		"Assign",
+		"Associate",
+		"BackgroundSendEmail",
+		"Book",
+		"BulkDelete",
+		"BulkDetectDuplicates",
+		"CalculateActualValueOpportunity",
+		"CalculatePrice",
+		"CalculateRollupField",
+		"CalculateTotalTimeIncident",
+		"CancelContract",
+		"CancelSalesOrder",
+		"CheckIncomingEmail",
+		"CheckPromoteEmail",
+		"CloneAsPatch",
+		"CloneAsSolution",
+		"CloneContract",
+		"CloneProduct",
+		"CloseIncident",
+		"CloseQuote",
+		"CompoundUpdateDuplicateDetectionRule",
+		"ConvertKitToProduct",
+		"ConvertOwnerTeamToAccessTeam",
+		"ConvertProductToKit",
+		"ConvertQuoteToSalesOrder",
+		"ConvertSalesOrderToInvoice",
+		"CopyCampaign",
+		"CopyCampaignResponse",
+		"CopyDynamicListToStatic",
+		"CopyMembersList",
+		"CopySystemForm",
+		"Create",
+		"CreateActivitiesList",
+		"CreateException",
+		"CreateInstance",
+		"CreateKnowledgeArticleTranslation",
+		"CreateKnowledgeArticleVersion",
+		"CreateMultiple",
+		"CreateWorkflowFromTemplate",
+		"Delete",
+		"DeleteMultiple",
+		"DeleteOpenInstances",
+		"DeliverIncomingEmail",
+		"DeliverPromoteEmail",
+		"Disassociate",
+		"DistributeCampaignActivity",
+		"ExecuteByIdSavedQuery",
+		"ExecuteByIdUserQuery",
+		"ExecuteWorkflow",
+		"ExportSolution",
+		"ExportTranslation",
+		"FulfillSalesOrder",
+		"GenerateInvoiceFromOpportunity",
+		"GenerateQuoteFromOpportunity",
+		"GenerateSalesOrderFromOpportunity",
+		"GenerateSocialProfile",
+		"GetInvoiceProductsFromOpportunity",
+		"GetQuoteProductsFromOpportunity",
+		"GetSalesOrderProductsFromOpportunity",
+		"GetTrackingTokenEmail",
+		"GrantAccess",
+		"ImportSolution",
+		"ImportTranslation",
+		"InstallSampleData",
+		"InstantiateFilters",
+		"InstantiateTemplate",
+		"IsValidStateTransition",
+		"LockInvoicePricing",
+		"LockSalesOrderPricing",
+		"Lose",
+		"MakeAvailableToOrganizationReport",
+		"MakeAvailableToOrganizationTemplate",
+		"MakeUnavailableToOrganizationReport",
+		"MakeUnavailableToOrganizationTemplate",
+		"Merge",
+		"ModifyAccess",
+		"PickFromQueue",
+		"ProcessInboundEmail",
+		"PropagateByExpression",
+		"PublishAll",
+		"PublishDuplicateRule",
+		"PublishProductHierarchy",
+		"PublishTheme",
+		"PublishXml",
+		"QualifyLead",
+		"QualifyMemberList",
+		"QueryExpressionToFetchXml",
+		"ReassignObjectsOwner",
+		"ReassignObjectsSystemUser",
+		"Recalculate",
+		"ReleaseToQueue",
+		"RemoveFromQueue",
+		"RemoveItemCampaign",
+		"RemoveItemCampaignActivity",
+		"RemoveMemberList",
+		"RemoveMembersTeam",
+		"RemoveParent",
+		"RemovePrivilegeRole",
+		"RemoveProductFromKit",
+		"RemoveSolutionComponent",
+		"RemoveSubstituteProduct",
+		"RemoveUserFromRecordTeam",
+		"RenewContract",
+		"RenewEntitlement",
+		"ReplacePrivilegesRole",
+		"Reschedule",
+		"ResetUserFilters",
+		"Retrieve",
+		"RetrieveBusinessHierarchyBusinessUnit",
+		"RetrieveMembersTeam",
+		"RetrieveMultiple",
+		"RetrievePrincipalAccess",
+		"RetrieveSharedPrincipalsAndAccess",
+		"RetrieveSubsidiaryTeamsBusinessUnit",
+		"RetrieveSubsidiaryUsersBusinessUnit",
+		"RetrieveTeamsSystemUser",
+		"RetrieveUnpublished",
+		"RetrieveUnpublishedMultiple",
+		"RetrieveUserQueues",
+		"ReviseQuote",
+		"RevokeAccess",
+		"Rollup",
+		"RouteTo",
+		"SearchByBodyKbArticle",
+		"SearchByKeywordsKbArticle",
+		"SearchByTitleKbArticle",
+		"Send",
+		"SendBulkMail",
+		"SendEmailFromTemplate",
+		"SendFax",
+		"SendFromTemplate",
+		"SendTemplate",
+		"SetBusinessEquipment",
+		"SetBusinessSystemUser",
+		"SetLocLabels",
+		"SetParentBusinessUnit",
+		"SetParentSystemUser",
+		"SetParentTeam",
+		"SetProcess",
+		"SetReportRelated",
+		"SetState",
+		"TransformImport",
+		"TriggerServiceEndpointCheck",
+		"UninstallSampleData",
+		"UnlockInvoicePricing",
+		"UnlockSalesOrderPricing",
+		"UnpublishDuplicateRule",
+		"Update",
+		"UpdateMultiple",
+		"UpdateProductProperties",
+		"UpdateSolutionComponent",
+		"UpdateUserSettingsSystemUser",
+		"Upsert",
+		"ValidateRecurrenceRule",
+		"Win",
+	];
+	const CUSTOM_API_STEP_TYPES = { none: 0, asyncOnly: 1, syncAndAsync: 2 };
+	const STEP_CUSTOM_APIS = [
+		{ name: "contoso_CalculateCreditScore", tables: ["account"], stepType: CUSTOM_API_STEP_TYPES.syncAndAsync },
+		{ name: "contoso_CloseOpportunityAsWon", tables: ["opportunity"], stepType: CUSTOM_API_STEP_TYPES.asyncOnly },
+		{ name: "contoso_GetExchangeRate", tables: [NO_TABLE_CODE], stepType: CUSTOM_API_STEP_TYPES.syncAndAsync },
+		{ name: "contoso_ImportPriceList", tables: [], stepType: CUSTOM_API_STEP_TYPES.syncAndAsync },
+		{ name: "contoso_InternalRecalculate", tables: [], stepType: CUSTOM_API_STEP_TYPES.none },
+		{ name: "contoso_MergeDuplicateContacts", tables: ["contact"], stepType: CUSTOM_API_STEP_TYPES.syncAndAsync },
+		{ name: "contoso_NotifyWarehouse", tables: [], stepType: CUSTOM_API_STEP_TYPES.asyncOnly },
+		{ name: "contoso_RecalculateOrderTotals", tables: ["salesorder"], stepType: CUSTOM_API_STEP_TYPES.syncAndAsync },
+		{ name: "contoso_SendOrderConfirmation", tables: ["salesorder"], stepType: CUSTOM_API_STEP_TYPES.asyncOnly },
+		{ name: "contoso_SyncToErp", tables: [NO_TABLE_CODE], stepType: CUSTOM_API_STEP_TYPES.asyncOnly },
+		{ name: "contoso_ValidateAddress", tables: [NO_TABLE_CODE], stepType: CUSTOM_API_STEP_TYPES.syncAndAsync },
+		{ name: "fabrikam_GetShippingQuote", tables: [], stepType: CUSTOM_API_STEP_TYPES.syncAndAsync },
+		{ name: "fabrikam_SyncOrders", tables: [NO_TABLE_CODE], stepType: CUSTOM_API_STEP_TYPES.syncAndAsync },
+	];
+	const EXCLUDED_STEP_MESSAGES = ["SetStateDynamicEntity", "RemoveRelated", "SetRelated", "Execute"];
+	const stepMessages = [];
+	const seedStepMessage = (name, tables, overrides = {}) => {
+		const index = stepMessages.length;
+		stepMessages.push({
+			id: guid(30000 + index),
+			name,
+			isPrivate: false,
+			customApiStepType: null,
+			filters: tables.map((table, position) => ({ id: guid(40000 + index * 10 + position), table, allowed: true, visible: true })),
+			...overrides,
+		});
+	};
+	for (const name of STEP_MESSAGE_NAMES) {
+		seedStepMessage(name, STEP_MESSAGE_TABLES[name] ?? [NO_TABLE_CODE]);
+	}
+	for (const api of STEP_CUSTOM_APIS) {
+		seedStepMessage(api.name, api.tables, { customApiStepType: api.stepType });
+	}
+	seedStepMessage("Execute", [NO_TABLE_CODE]);
+	seedStepMessage("SetStateDynamicEntity", REGISTRATION_TABLES);
+	seedStepMessage("RemoveRelated", [NO_TABLE_CODE]);
+	seedStepMessage("SetRelated", [NO_TABLE_CODE]);
+	seedStepMessage("RetrieveTimelineWallRecords", ["account", "contact"], { isPrivate: true });
+	seedStepMessage("RetrieveEntity", [NO_TABLE_CODE]);
+	seedStepMessage("RetrieveAttribute", [NO_TABLE_CODE]);
+	seedStepMessage("UpsertMultiple", []);
+	stepMessages.find((message) => message.name === "RetrieveEntity").filters[0].allowed = false;
+	stepMessages.find((message) => message.name === "RetrieveAttribute").filters[0].visible = false;
+	stepMessages.find((message) => message.name === "Retrieve").filters.push({ id: guid(49000), table: "contact", allowed: false, visible: true });
+	const byMessageName = (left, right) => left.name.localeCompare(right.name, undefined, { sensitivity: "base" });
+	const stepFilters = (message) => message.filters.filter((filter) => filter.allowed && filter.visible);
+	const takesSteps = (message) => !message.isPrivate && !EXCLUDED_STEP_MESSAGES.includes(message.name);
+	const customApiAllowsSteps = (message) => message.customApiStepType !== null && message.customApiStepType !== CUSTOM_API_STEP_TYPES.none;
+	const listStepMessages = () =>
+		stepMessages
+			.filter((message) => takesSteps(message) && (stepFilters(message).length > 0 || customApiAllowsSteps(message)))
+			.map((message) => ({ id: message.id, name: message.name, isCustomApi: message.customApiStepType !== null }))
+			.sort(byMessageName);
+	const listMessagesForTable = (table) =>
+		stepMessages
+			.filter(takesSteps)
+			.flatMap((message) => {
+				const filter = stepFilters(message).find((candidate) => candidate.table === table);
+				return filter ? [{ id: message.id, name: message.name, filterId: filter.id }] : [];
+			})
+			.sort(byMessageName);
+	const listTablesForMessage = (messageId) => {
+		const filters = stepFilters(stepMessages.find((message) => message.id === messageId) ?? { filters: [] });
+		const noTable = filters.find((filter) => filter.table === NO_TABLE_CODE);
+		return {
+			tables: filters
+				.filter((filter) => filter.table !== NO_TABLE_CODE)
+				.map((filter) => ({ table: filter.table, filterId: filter.id }))
+				.sort((left, right) => left.table.localeCompare(right.table)),
+			allowsNoTable: noTable !== undefined || filters.length === 0,
+			noTableFilterId: noTable ? noTable.id : null,
+		};
+	};
+	const MESSAGE_PAGE_SIZE = 100;
+	const ELIGIBLE_FILTER_CLAUSE = "iscustomprocessingstepallowed eq true and isvisible eq true";
+	const requestedFilters = (message, path) => (path.includes(ELIGIBLE_FILTER_CLAUSE) ? stepFilters(message) : message.filters);
+	const messageRecordsPage = (path, url) => {
+		const records = stepMessages
+			.filter((message) => !(path.includes("isprivate eq false") && message.isPrivate) && !path.includes(`name ne '${message.name}'`))
+			.map((message) => ({
+				sdkmessageid: message.id,
+				name: message.name,
+				...(path.includes("$expand=sdkmessageid_sdkmessagefilter(")
+					? {
+							sdkmessageid_sdkmessagefilter: requestedFilters(message, path)
+								.slice(0, path.includes("$top=1") ? 1 : undefined)
+								.map((filter) => ({ sdkmessagefilterid: filter.id })),
+						}
+					: {}),
+			}));
+		const skip = Number(path.match(/\$skiptoken=(\d+)/)?.[1] ?? 0);
+		const next = skip + MESSAGE_PAGE_SIZE;
+		return {
+			value: records.slice(skip, next),
+			...(next < records.length ? { "@odata.nextLink": `${url.replace(/&\$skiptoken=\d+$/, "")}&$skiptoken=${next}` } : {}),
+		};
+	};
+	const customApiRecords = () =>
+		stepMessages
+			.filter((message) => message.customApiStepType !== null)
+			.map((message) => ({
+				customapiid: guid(50000 + stepMessages.indexOf(message)),
+				uniquename: message.name,
+				allowedcustomprocessingsteptype: message.customApiStepType,
+			}));
+	const messageFilterRecords = (path) => {
+		const table = path.match(/primaryobjecttypecode eq '([^']+)'/)?.[1];
+		const messageId = path.match(/_sdkmessageid_value eq ([0-9a-f-]{36})/)?.[1];
+		if (!table && !messageId) {
+			return null;
+		}
+		return stepMessages
+			.filter((message) => !messageId || message.id === messageId)
+			.flatMap((message) =>
+				requestedFilters(message, path)
+					.filter((filter) => !table || filter.table === table)
+					.map((filter) => ({
+						sdkmessagefilterid: filter.id,
+						primaryobjecttypecode: filter.table,
+						secondaryobjecttypecode: NO_TABLE_CODE,
+						_sdkmessageid_value: message.id,
+						...(path.includes("$expand=sdkmessageid(")
+							? { sdkmessageid: { sdkmessageid: message.id, name: message.name, isprivate: message.isPrivate } }
+							: {}),
+					}))
+			);
+	};
+
 	const transportEntities = [
 		{
 			logicalName: "account",
@@ -881,6 +1233,20 @@
 			entitySetName: "systemusers",
 			primaryIdAttribute: "systemuserid",
 			primaryNameAttribute: "fullname",
+		},
+		{
+			logicalName: "salesorder",
+			displayName: "Order",
+			entitySetName: "salesorders",
+			primaryIdAttribute: "salesorderid",
+			primaryNameAttribute: "name",
+		},
+		{
+			logicalName: "opportunity",
+			displayName: "Opportunity",
+			entitySetName: "opportunities",
+			primaryIdAttribute: "opportunityid",
+			primaryNameAttribute: "name",
 		},
 	];
 	const transportViews = [
@@ -1006,6 +1372,8 @@
 				queryCol("accountnumber", "Account Number", "String"),
 				queryCol("revenue", "Annual Revenue", "Money"),
 				queryCol("numberofemployees", "Number of Employees", "Integer"),
+				queryCol("creditlimit", "Credit Limit", "Money"),
+				queryCol("creditonhold", "Credit Hold", "Boolean", { options: queryYesNo("No", "Yes") }),
 				queryCol("description", "Description", "Memo"),
 				queryCol("industrycode", "Industry", "Picklist", {
 					options: queryOptions([1, "Accounting"], [2, "Agriculture"], [3, "Broadcasting"], [4, "Consulting"]),
@@ -1081,6 +1449,7 @@
 				queryCol("firstname", "First Name", "String"),
 				queryCol("lastname", "Last Name", "String"),
 				queryCol("emailaddress1", "Email", "String"),
+				queryCol("telephone1", "Business Phone", "String"),
 				queryCol("parentcustomerid", "Company Name", "Customer", {
 					targets: [
 						{ logicalName: "account", navigationProperty: "parentcustomerid_account" },
@@ -1143,6 +1512,122 @@
 				},
 			],
 		},
+	};
+	const queryCustomerTargets = [
+		{ logicalName: "account", navigationProperty: "customerid_account" },
+		{ logicalName: "contact", navigationProperty: "customerid_contact" },
+	];
+	queryFixtures.salesorder = {
+		columns: [
+			queryCol("salesorderid", "Order", "Uniqueidentifier", { isPrimaryId: true }),
+			queryCol("name", "Name", "String", { isPrimaryName: true }),
+			queryCol("ordernumber", "Order ID", "String"),
+			queryCol("customerid", "Customer", "Customer", { targets: queryCustomerTargets }),
+			queryCol("opportunityid", "Opportunity", "Lookup", { targets: [{ logicalName: "opportunity", navigationProperty: "opportunityid" }] }),
+			queryCol("totalamount", "Total Amount", "Money"),
+			queryCol("totallineitemamount", "Total Detail Amount", "Money"),
+			queryCol("discountpercentage", "Order Discount (%)", "Decimal"),
+			queryCol("discountamount", "Order Discount Amount", "Money"),
+			queryCol("freightamount", "Freight Amount", "Money"),
+			queryCol("requestdeliveryby", "Requested Delivery Date", "DateTime", { behavior: "DateOnly", format: "DateOnly" }),
+			queryCol("datefulfilled", "Date Fulfilled", "DateTime", { behavior: "DateOnly", format: "DateOnly" }),
+			queryCol("ispricelocked", "Prices Locked", "Boolean", { options: queryYesNo("No", "Yes") }),
+			queryCol("statecode", "Status", "State", {
+				options: queryOptions([0, "Active"], [1, "Submitted"], [2, "Canceled"], [3, "Fulfilled"], [4, "Invoiced"]),
+			}),
+			queryCol("statuscode", "Status Reason", "Status", {
+				options: queryOptions([1, "New"], [2, "Pending"], [3, "In Progress"], [4, "No Money"], [100001, "Complete"], [100003, "Invoiced"]),
+			}),
+			queryCol("ownerid", "Owner", "Owner", { targets: [{ logicalName: "systemuser", navigationProperty: "ownerid" }] }),
+			queryCol("createdon", "Created On", "DateTime", { behavior: "UserLocal", format: "DateAndTime" }),
+		],
+		manyToOne: [
+			{
+				schemaName: "opportunity_sales_orders",
+				lookupColumn: "opportunityid",
+				referencedTable: "opportunity",
+				referencedColumn: "opportunityid",
+				navigationProperty: "opportunityid",
+			},
+			{
+				schemaName: "order_customer_accounts",
+				lookupColumn: "customerid",
+				referencedTable: "account",
+				referencedColumn: "accountid",
+				navigationProperty: "customerid_account",
+			},
+			{
+				schemaName: "order_customer_contacts",
+				lookupColumn: "customerid",
+				referencedTable: "contact",
+				referencedColumn: "contactid",
+				navigationProperty: "customerid_contact",
+			},
+		],
+		oneToMany: [],
+		manyToMany: [],
+	};
+	queryFixtures.opportunity = {
+		columns: [
+			queryCol("opportunityid", "Opportunity", "Uniqueidentifier", { isPrimaryId: true }),
+			queryCol("name", "Topic", "String", { isPrimaryName: true }),
+			queryCol("customerid", "Potential Customer", "Customer", { targets: queryCustomerTargets }),
+			queryCol("parentaccountid", "Account", "Lookup", { targets: [{ logicalName: "account", navigationProperty: "parentaccountid" }] }),
+			queryCol("parentcontactid", "Contact", "Lookup", { targets: [{ logicalName: "contact", navigationProperty: "parentcontactid" }] }),
+			queryCol("estimatedvalue", "Est. Revenue", "Money"),
+			queryCol("actualvalue", "Actual Revenue", "Money"),
+			queryCol("closeprobability", "Probability", "Integer"),
+			queryCol("estimatedclosedate", "Est. Close Date", "DateTime", { behavior: "DateOnly", format: "DateOnly" }),
+			queryCol("actualclosedate", "Actual Close Date", "DateTime", { behavior: "DateOnly", format: "DateOnly" }),
+			queryCol("opportunityratingcode", "Rating", "Picklist", { options: queryOptions([1, "Hot"], [2, "Warm"], [3, "Cold"]) }),
+			queryCol("description", "Description", "Memo"),
+			queryCol("statecode", "Status", "State", { options: queryOptions([0, "Open"], [1, "Won"], [2, "Lost"]) }),
+			queryCol("statuscode", "Status Reason", "Status", {
+				options: queryOptions([1, "In Progress"], [2, "On Hold"], [3, "Won"], [4, "Canceled"], [5, "Out-Sold"]),
+			}),
+			queryCol("ownerid", "Owner", "Owner", { targets: [{ logicalName: "systemuser", navigationProperty: "ownerid" }] }),
+			queryCol("createdon", "Created On", "DateTime", { behavior: "UserLocal", format: "DateAndTime" }),
+		],
+		manyToOne: [
+			{
+				schemaName: "opportunity_customer_accounts",
+				lookupColumn: "customerid",
+				referencedTable: "account",
+				referencedColumn: "accountid",
+				navigationProperty: "customerid_account",
+			},
+			{
+				schemaName: "opportunity_customer_contacts",
+				lookupColumn: "customerid",
+				referencedTable: "contact",
+				referencedColumn: "contactid",
+				navigationProperty: "customerid_contact",
+			},
+			{
+				schemaName: "opportunity_parent_account",
+				lookupColumn: "parentaccountid",
+				referencedTable: "account",
+				referencedColumn: "accountid",
+				navigationProperty: "parentaccountid",
+			},
+			{
+				schemaName: "opportunity_parent_contact",
+				lookupColumn: "parentcontactid",
+				referencedTable: "contact",
+				referencedColumn: "contactid",
+				navigationProperty: "parentcontactid",
+			},
+		],
+		oneToMany: [
+			{
+				schemaName: "opportunity_sales_orders",
+				referencedColumn: "opportunityid",
+				referencingTable: "salesorder",
+				referencingColumn: "opportunityid",
+				navigationProperty: "opportunity_sales_orders",
+			},
+		],
+		manyToMany: [],
 	};
 	const queryTableSummaries = () =>
 		transportEntities.map((entity) => ({ ...entity, isIntersect: false })).sort((left, right) => left.displayName.localeCompare(right.displayName));
@@ -1435,6 +1920,8 @@
 	const querySetsFor = (variant = "base") => ({
 		accounts: { logicalName: "account", primaryId: "accountid", rows: QUERY_ACCOUNTS[variant] },
 		contacts: { logicalName: "contact", primaryId: "contactid", rows: queryContacts },
+		salesorders: { logicalName: "salesorder", primaryId: "salesorderid", rows: [] },
+		opportunities: { logicalName: "opportunity", primaryId: "opportunityid", rows: [] },
 	});
 	const unescapeQueryXml = (value) =>
 		value.replace(/&(lt|gt|quot|apos|amp|#\d+);/g, (_, entity) =>
@@ -3031,6 +3518,9 @@
 				unavailable: null,
 			};
 		},
+		"pluginRegistration.listMessages": () => listStepMessages(),
+		"pluginRegistration.listMessagesForTable": (args) => listMessagesForTable(String(args.table).trim().toLowerCase()),
+		"pluginRegistration.listTablesForMessage": (args) => listTablesForMessage(String(args.messageId).toLowerCase()),
 		"pluginRegistration.setStepState": (args) => {
 			const failed = [];
 			args.ids.forEach((id) => {

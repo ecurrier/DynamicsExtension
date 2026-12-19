@@ -8,5 +8,5 @@ export * from "./EditingContext";
 export * from "./measureText";
 export * from "./Pickers";
 export * from "./RowEditors";
-export * from "./SearchPicker";
+export * from "./QuerySearchPicker";
 export * from "./useTableChange";

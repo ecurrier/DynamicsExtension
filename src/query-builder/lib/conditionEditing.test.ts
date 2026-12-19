@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { rankPickerOptions } from "@/shared/lib";
 import { type FetchXmlDocument, metadataFrom, nodeAtPath, serializeFetchXml, type XmlElement } from "@/shared/lib/fetchxml";
 import { type QueryColumn } from "@/shared/types";
 import { ACCOUNT, CONTACT, parse } from "@/test/queryTree";
@@ -21,7 +22,6 @@ import {
 	valueFits,
 	valueOfOptions,
 } from "./conditionEditing";
-import { rankPickerOptions } from "./pickerSearch";
 import { type ChangeResult } from "./treeEdits";
 
 const column = (logicalName: string, extra: Partial<QueryColumn>): QueryColumn => ({

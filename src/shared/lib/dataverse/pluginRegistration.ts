@@ -1,6 +1,8 @@
 import {
 	IMAGE_TYPE_CODES,
 	type ImageType,
+	type MessageTable,
+	type MessageTables,
 	type Registration,
 	type RegistrationAssembly,
 	type RegistrationImage,
@@ -10,14 +12,16 @@ import {
 	type RegistrationStep,
 	type RegistrationStepDetails,
 	type SolutionLayers,
+	type StepMessage,
 	type StepSecureConfiguration,
 	type StepStateChange,
 	type StepStateFailure,
 	type StepStateResult,
+	type TableMessage,
 } from "@/shared/types";
 
 import { isAccessDeniedError, isNotFoundError } from "./errors";
-import { requireGuid } from "./guards";
+import { requireGuid, requireLogicalName } from "./guards";
 import { type DataverseHttp } from "./http";
 import { getAllPages } from "./paging";
 import { solutionLayerOperations } from "./solutionLayers";
@@ -71,6 +75,22 @@ const IMAGES_PATH = `sdkmessageprocessingstepimages?$select=${IMAGE_SELECT}`;
 const STEP_ENABLED = { statecode: 0, statuscode: 1 };
 const STEP_DISABLED = { statecode: 1, statuscode: 2 };
 const STATE_CONCURRENCY = 4;
+
+const EXCLUDED_MESSAGES = ["SetStateDynamicEntity", "RemoveRelated", "SetRelated", "Execute"];
+const ELIGIBLE_FILTER = "iscustomprocessingstepallowed eq true and isvisible eq true";
+const MESSAGE_NAMES = EXCLUDED_MESSAGES.map((name) => `name ne '${name}'`).join(" and ");
+const MESSAGE_FILTERS = `sdkmessageid_sdkmessagefilter($select=sdkmessagefilterid;$filter=${ELIGIBLE_FILTER};$top=1)`;
+const MESSAGES_PATH = `sdkmessages?$select=sdkmessageid,name&$filter=isprivate eq false and (${MESSAGE_NAMES})&$expand=${MESSAGE_FILTERS}`;
+const CUSTOM_APIS_PATH = "customapis?$select=uniquename,allowedcustomprocessingsteptype";
+const CUSTOM_API_STEPS_NOT_ALLOWED = 0;
+const FILTERS_OF_TABLE_SELECT = "sdkmessagefilterid,secondaryobjecttypecode,_sdkmessageid_value";
+const FILTERS_OF_MESSAGE_SELECT = "sdkmessagefilterid,primaryobjecttypecode,secondaryobjecttypecode";
+
+const filtersOfTablePath = (table: string): string =>
+	`sdkmessagefilters?$select=${FILTERS_OF_TABLE_SELECT}&$filter=primaryobjecttypecode eq '${table}' and ${ELIGIBLE_FILTER}&$expand=sdkmessageid($select=name,isprivate)`;
+
+const filtersOfMessagePath = (messageId: string): string =>
+	`sdkmessagefilters?$select=${FILTERS_OF_MESSAGE_SELECT}&$filter=_sdkmessageid_value eq ${messageId} and ${ELIGIBLE_FILTER}`;
 
 interface PackageRecord {
 	pluginpackageid: string;
@@ -134,6 +154,25 @@ interface SecureConfigurationRecord {
 	secureconfig?: string | null;
 }
 
+interface MessageRecord {
+	sdkmessageid: string;
+	name?: string | null;
+	sdkmessageid_sdkmessagefilter?: { sdkmessagefilterid?: string | null }[] | null;
+}
+
+interface CustomApiRecord {
+	uniquename?: string | null;
+	allowedcustomprocessingsteptype?: number | null;
+}
+
+interface MessageFilterRecord {
+	sdkmessagefilterid: string;
+	primaryobjecttypecode?: string | null;
+	secondaryobjecttypecode?: string | null;
+	_sdkmessageid_value?: string | null;
+	sdkmessageid?: { name?: string | null; isprivate?: boolean | null } | null;
+}
+
 interface RegistrationRecords {
 	packages: PackageRecord[];
 	assemblies: AssemblyRecord[];
@@ -154,10 +193,12 @@ const splitList = (value: string | null | undefined): string[] =>
 
 const eventHandlerOf = (record: StepRecord): string | null => guidOrNull(record._eventhandler_value) ?? guidOrNull(record._plugintypeid_value);
 
-const tableOf = (record: StepRecord): string | null => {
-	const table = record.sdkmessagefilterid?.primaryobjecttypecode?.trim() ?? "";
+const tableNameOf = (code: string | null | undefined): string | null => {
+	const table = code?.trim() ?? "";
 	return table === "" || table === NO_TABLE ? null : table;
 };
+
+const tableOf = (record: StepRecord): string | null => tableNameOf(record.sdkmessagefilterid?.primaryobjecttypecode);
 
 const toPackage = (record: PackageRecord): RegistrationPackage => ({
 	id: normalizeGuid(record.pluginpackageid),
@@ -288,11 +329,86 @@ const readSecureConfiguration = async (http: DataverseHttp, id: string | null): 
 	}
 };
 
+const byName = <T extends { name: string }>(left: T, right: T): number => left.name.localeCompare(right.name, undefined, { sensitivity: "base" });
+
+const readCustomApis = async (http: DataverseHttp): Promise<CustomApiRecord[]> => {
+	try {
+		return (await getAllPages<CustomApiRecord>(http, CUSTOM_APIS_PATH)).rows;
+	} catch {
+		return [];
+	}
+};
+
+const toStepMessages = (messages: MessageRecord[], customApis: CustomApiRecord[]): StepMessage[] => {
+	const stepsAllowed = new Map<string, boolean>();
+	for (const api of customApis) {
+		if (api.uniquename) {
+			stepsAllowed.set(api.uniquename, (api.allowedcustomprocessingsteptype ?? CUSTOM_API_STEPS_NOT_ALLOWED) !== CUSTOM_API_STEPS_NOT_ALLOWED);
+		}
+	}
+	const eligible: StepMessage[] = [];
+	for (const record of messages) {
+		const name = record.name ?? "";
+		const customApiAllowsSteps = stepsAllowed.get(name);
+		const hasFilter = (record.sdkmessageid_sdkmessagefilter ?? []).length > 0;
+		if (name !== "" && (hasFilter || customApiAllowsSteps === true)) {
+			eligible.push({ id: normalizeGuid(record.sdkmessageid), name, isCustomApi: customApiAllowsSteps !== undefined });
+		}
+	}
+	return eligible.sort(byName);
+};
+
+const withoutSecondaryTable = (records: MessageFilterRecord[], keyOf: (record: MessageFilterRecord) => string | null): Map<string, MessageFilterRecord> => {
+	const kept = new Map<string, MessageFilterRecord>();
+	for (const record of records) {
+		const key = keyOf(record);
+		if (key === null) {
+			continue;
+		}
+		const known = kept.get(key);
+		if (!known || (tableNameOf(known.secondaryobjecttypecode) !== null && tableNameOf(record.secondaryobjecttypecode) === null)) {
+			kept.set(key, record);
+		}
+	}
+	return kept;
+};
+
+const toTableMessages = (records: MessageFilterRecord[]): TableMessage[] => {
+	const offered = records.filter((record) => {
+		const name = record.sdkmessageid?.name ?? "";
+		return name !== "" && record.sdkmessageid?.isprivate !== true && !EXCLUDED_MESSAGES.includes(name);
+	});
+	return [...withoutSecondaryTable(offered, (record) => guidOrNull(record._sdkmessageid_value))]
+		.map(([id, record]) => ({ id, name: record.sdkmessageid?.name ?? "", filterId: normalizeGuid(record.sdkmessagefilterid) }))
+		.sort(byName);
+};
+
+const NO_TABLE_KEY = "";
+
+const toMessageTables = (records: MessageFilterRecord[]): MessageTables => {
+	const filters = withoutSecondaryTable(records, (record) => tableNameOf(record.primaryobjecttypecode) ?? NO_TABLE_KEY);
+	const noTable = filters.get(NO_TABLE_KEY);
+	const tables: MessageTable[] = [];
+	for (const [table, record] of filters) {
+		if (table !== NO_TABLE_KEY) {
+			tables.push({ table, filterId: normalizeGuid(record.sdkmessagefilterid) });
+		}
+	}
+	return {
+		tables: tables.sort((left, right) => left.table.localeCompare(right.table)),
+		allowsNoTable: noTable !== undefined || records.length === 0,
+		noTableFilterId: noTable ? normalizeGuid(noTable.sdkmessagefilterid) : null,
+	};
+};
+
 export interface PluginRegistrationOperations {
 	getRegistration: () => Promise<Registration>;
 	getStep: (request: { id: string }) => Promise<RegistrationStepDetails | null>;
 	getLayers: (request: RegistrationLayersRequest) => Promise<SolutionLayers>;
 	setStepState: (change: StepStateChange) => Promise<StepStateResult>;
+	listMessages: () => Promise<StepMessage[]>;
+	listMessagesForTable: (request: { table: string }) => Promise<TableMessage[]>;
+	listTablesForMessage: (request: { messageId: string }) => Promise<MessageTables>;
 }
 
 export const pluginRegistrationOperations = (http: DataverseHttp): PluginRegistrationOperations => ({
@@ -345,5 +461,17 @@ export const pluginRegistrationOperations = (http: DataverseHttp): PluginRegistr
 			});
 		}
 		return { updated: stepIds.length - failed.length, failed };
+	},
+	listMessages: async () => {
+		const [messages, customApis] = await Promise.all([getAllPages<MessageRecord>(http, MESSAGES_PATH), readCustomApis(http)]);
+		return toStepMessages(messages.rows, customApis);
+	},
+	listMessagesForTable: async ({ table }) => {
+		const filters = await getAllPages<MessageFilterRecord>(http, filtersOfTablePath(requireLogicalName(table, "Table")));
+		return toTableMessages(filters.rows);
+	},
+	listTablesForMessage: async ({ messageId }) => {
+		const filters = await getAllPages<MessageFilterRecord>(http, filtersOfMessagePath(requireGuid(messageId, "Message")));
+		return toMessageTables(filters.rows);
 	},
 });

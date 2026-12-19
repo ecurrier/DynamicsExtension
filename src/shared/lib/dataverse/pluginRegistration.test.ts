@@ -475,3 +475,312 @@ describe("pluginRegistrationOperations.getLayers", () => {
 		expect(calls[0]?.path).toContain(`msdyn_solutioncomponentname eq '${componentName}' and msdyn_componentid eq '${PACKAGE}'`);
 	});
 });
+
+const MESSAGE_CREATE = "10000000-0000-4000-8000-000000000001";
+const MESSAGE_UPDATE = "10000000-0000-4000-8000-000000000002";
+const MESSAGE_ASSIGN = "10000000-0000-4000-8000-000000000003";
+const MESSAGE_SCORE = "10000000-0000-4000-8000-000000000004";
+const MESSAGE_UNBOUND = "10000000-0000-4000-8000-000000000005";
+const MESSAGE_CLOSED = "10000000-0000-4000-8000-000000000006";
+const MESSAGE_INTERNAL = "10000000-0000-4000-8000-000000000007";
+const FILTER_A = "20000000-0000-4000-8000-000000000001";
+const FILTER_B = "20000000-0000-4000-8000-000000000002";
+const FILTER_C = "20000000-0000-4000-8000-000000000003";
+const FILTER_D = "20000000-0000-4000-8000-000000000004";
+
+const messageRecord = (id: string, name: string, filters: number) => ({
+	sdkmessageid: id,
+	name,
+	sdkmessageid_sdkmessagefilter: Array.from({ length: filters }, () => ({ sdkmessagefilterid: FILTER_A })),
+});
+
+const customApis = [
+	{ uniquename: "contoso_CalculateCreditScore", allowedcustomprocessingsteptype: 2 },
+	{ uniquename: "contoso_NotifyWarehouse", allowedcustomprocessingsteptype: 1 },
+	{ uniquename: "contoso_ClosedToSteps", allowedcustomprocessingsteptype: 0 },
+];
+
+const messageRecords = [
+	messageRecord(MESSAGE_UPDATE.toUpperCase(), "Update", 1),
+	messageRecord(MESSAGE_INTERNAL, "RetrieveInternalState", 0),
+	messageRecord(MESSAGE_SCORE, "contoso_CalculateCreditScore", 1),
+	messageRecord(MESSAGE_UNBOUND, "contoso_NotifyWarehouse", 0),
+	messageRecord(MESSAGE_CLOSED, "contoso_ClosedToSteps", 0),
+	messageRecord(MESSAGE_ASSIGN, "Assign", 1),
+	messageRecord(MESSAGE_CREATE, "Create", 1),
+];
+
+describe("pluginRegistrationOperations.listMessages", () => {
+	const routes = (overrides: Record<string, FakeHttpResponse> = {}): Record<string, FakeHttpResponse> => ({
+		"sdkmessages?": { value: messageRecords },
+		"customapis?": { value: customApis },
+		...overrides,
+	});
+
+	it("asks for public messages other than the four that take no steps, each with at most one filter that allows custom steps", async () => {
+		const { http, calls } = createFakeHttp(routes());
+		await pluginRegistrationOperations(http).listMessages();
+		expect(calls.map((call) => call.path).sort()).toEqual([
+			"customapis?$select=uniquename,allowedcustomprocessingsteptype",
+			"sdkmessages?$select=sdkmessageid,name" +
+				"&$filter=isprivate eq false and (name ne 'SetStateDynamicEntity' and name ne 'RemoveRelated' and name ne 'SetRelated' and name ne 'Execute')" +
+				"&$expand=sdkmessageid_sdkmessagefilter($select=sdkmessagefilterid;$filter=iscustomprocessingstepallowed eq true and isvisible eq true;$top=1)",
+		]);
+	});
+
+	it("keeps the messages that have such a filter, sorted by name, and marks the ones that belong to a Custom API", async () => {
+		const { http } = createFakeHttp(routes());
+		await expect(pluginRegistrationOperations(http).listMessages()).resolves.toEqual([
+			{ id: MESSAGE_ASSIGN, name: "Assign", isCustomApi: false },
+			{ id: MESSAGE_SCORE, name: "contoso_CalculateCreditScore", isCustomApi: true },
+			{ id: MESSAGE_UNBOUND, name: "contoso_NotifyWarehouse", isCustomApi: true },
+			{ id: MESSAGE_CREATE, name: "Create", isCustomApi: false },
+			{ id: MESSAGE_UPDATE, name: "Update", isCustomApi: false },
+		]);
+	});
+
+	it("keeps a message with no filter only when it belongs to a Custom API that allows steps", async () => {
+		const { http } = createFakeHttp(routes());
+		const names = (await pluginRegistrationOperations(http).listMessages()).map((message) => message.name);
+		expect(names).toContain("contoso_NotifyWarehouse");
+		expect(names).not.toContain("contoso_ClosedToSteps");
+		expect(names).not.toContain("RetrieveInternalState");
+	});
+
+	it("keeps a Custom API message that has a filter whatever the Custom API says, and marks it", async () => {
+		const { http } = createFakeHttp(routes({ "sdkmessages?": { value: [messageRecord(MESSAGE_CLOSED, "contoso_ClosedToSteps", 1)] } }));
+		await expect(pluginRegistrationOperations(http).listMessages()).resolves.toEqual([
+			{ id: MESSAGE_CLOSED, name: "contoso_ClosedToSteps", isCustomApi: true },
+		]);
+	});
+
+	it.each([
+		[
+			"cannot be read",
+			() => {
+				throw new DataverseHttpError(403, "Forbidden", "");
+			},
+		],
+		[
+			"does not exist",
+			() => {
+				throw new DataverseHttpError(404, "Not Found", "");
+			},
+		],
+		["answers with nothing", undefined],
+	])("marks no message, and keeps only messages with a filter, when the Custom API table %s", async (_label, customApiResponse) => {
+		const { http } = createFakeHttp(routes({ "customapis?": customApiResponse }));
+		await expect(pluginRegistrationOperations(http).listMessages()).resolves.toEqual([
+			{ id: MESSAGE_ASSIGN, name: "Assign", isCustomApi: false },
+			{ id: MESSAGE_SCORE, name: "contoso_CalculateCreditScore", isCustomApi: false },
+			{ id: MESSAGE_CREATE, name: "Create", isCustomApi: false },
+			{ id: MESSAGE_UPDATE, name: "Update", isCustomApi: false },
+		]);
+	});
+
+	it("follows every page of the messages and of the Custom APIs", async () => {
+		const messagePages = (_method: string, path: string): unknown =>
+			decodeURIComponent(path).includes("$skiptoken")
+				? { value: messageRecords.slice(4) }
+				: { value: messageRecords.slice(0, 4), "@odata.nextLink": `${API_URL}sdkmessages?$skiptoken=2` };
+		const customApiPages = (_method: string, path: string): unknown =>
+			decodeURIComponent(path).includes("$skiptoken")
+				? { value: customApis.slice(1) }
+				: { value: customApis.slice(0, 1), "@odata.nextLink": `${API_URL}customapis?$skiptoken=2` };
+		const { http, calls } = createFakeHttp(routes({ "sdkmessages?": messagePages, "customapis?": customApiPages }));
+		const messages = await pluginRegistrationOperations(http).listMessages();
+		expect(messages.map((message) => message.name)).toEqual(["Assign", "contoso_CalculateCreditScore", "contoso_NotifyWarehouse", "Create", "Update"]);
+		expect(calls).toHaveLength(4);
+	});
+
+	it("fails when the messages cannot be read", async () => {
+		const { http } = createFakeHttp(
+			routes({
+				"sdkmessages?": () => {
+					throw new DataverseHttpError(500, "Server Error", "");
+				},
+			})
+		);
+		await expect(pluginRegistrationOperations(http).listMessages()).rejects.toMatchObject({ status: 500 });
+	});
+});
+
+describe("pluginRegistrationOperations.listMessagesForTable", () => {
+	const filterOfTable = (filterId: string, messageId: string, name: string, overrides: Record<string, unknown> = {}) => ({
+		sdkmessagefilterid: filterId,
+		secondaryobjecttypecode: "none",
+		_sdkmessageid_value: messageId,
+		sdkmessageid: { sdkmessageid: messageId, name, isprivate: false },
+		...overrides,
+	});
+
+	it("reads only the filters of that Table that allow custom steps", async () => {
+		const { http, calls } = createFakeHttp({ "sdkmessagefilters?": { value: [] } });
+		await expect(pluginRegistrationOperations(http).listMessagesForTable({ table: " Account " })).resolves.toEqual([]);
+		expect(calls.map((call) => call.path)).toEqual([
+			"sdkmessagefilters?$select=sdkmessagefilterid,secondaryobjecttypecode,_sdkmessageid_value" +
+				"&$filter=primaryobjecttypecode eq 'account' and iscustomprocessingstepallowed eq true and isvisible eq true" +
+				"&$expand=sdkmessageid($select=name,isprivate)",
+		]);
+	});
+
+	it("returns each message with its id, name and filter id, sorted by name", async () => {
+		const { http } = createFakeHttp({
+			"sdkmessagefilters?": {
+				value: [
+					filterOfTable(FILTER_B.toUpperCase(), MESSAGE_UPDATE.toUpperCase(), "Update"),
+					filterOfTable(FILTER_C, MESSAGE_SCORE, "contoso_CalculateCreditScore"),
+					filterOfTable(FILTER_A, MESSAGE_CREATE, "Create"),
+				],
+			},
+		});
+		await expect(pluginRegistrationOperations(http).listMessagesForTable({ table: "account" })).resolves.toEqual([
+			{ id: MESSAGE_SCORE, name: "contoso_CalculateCreditScore", filterId: FILTER_C },
+			{ id: MESSAGE_CREATE, name: "Create", filterId: FILTER_A },
+			{ id: MESSAGE_UPDATE, name: "Update", filterId: FILTER_B },
+		]);
+	});
+
+	it("leaves out private messages, the four that take no steps, and filters with no message", async () => {
+		const { http } = createFakeHttp({
+			"sdkmessagefilters?": {
+				value: [
+					filterOfTable(FILTER_A, MESSAGE_CREATE, "Create"),
+					filterOfTable(FILTER_B, MESSAGE_INTERNAL, "RetrieveInternalState", { sdkmessageid: { name: "RetrieveInternalState", isprivate: true } }),
+					filterOfTable(FILTER_C, MESSAGE_ASSIGN, "SetStateDynamicEntity"),
+					filterOfTable(FILTER_D, MESSAGE_UPDATE, "Execute"),
+					{ sdkmessagefilterid: FILTER_D, _sdkmessageid_value: null, sdkmessageid: null },
+				],
+			},
+		});
+		await expect(pluginRegistrationOperations(http).listMessagesForTable({ table: "account" })).resolves.toEqual([
+			{ id: MESSAGE_CREATE, name: "Create", filterId: FILTER_A },
+		]);
+	});
+
+	it("gives a message once, with the filter that has no secondary Table when there is one", async () => {
+		const { http } = createFakeHttp({
+			"sdkmessagefilters?": {
+				value: [
+					filterOfTable(FILTER_A, MESSAGE_ASSIGN, "Associate", { secondaryobjecttypecode: "contact" }),
+					filterOfTable(FILTER_B, MESSAGE_ASSIGN, "Associate", { secondaryobjecttypecode: "none" }),
+					filterOfTable(FILTER_C, MESSAGE_ASSIGN, "Associate", { secondaryobjecttypecode: "lead" }),
+					filterOfTable(FILTER_D, MESSAGE_UPDATE, "Merge", { secondaryobjecttypecode: "lead" }),
+				],
+			},
+		});
+		await expect(pluginRegistrationOperations(http).listMessagesForTable({ table: "account" })).resolves.toEqual([
+			{ id: MESSAGE_ASSIGN, name: "Associate", filterId: FILTER_B },
+			{ id: MESSAGE_UPDATE, name: "Merge", filterId: FILTER_D },
+		]);
+	});
+
+	it("follows every page and rejects a Table name that is not a logical name before any read", async () => {
+		const pages = (_method: string, path: string): unknown =>
+			decodeURIComponent(path).includes("$skiptoken")
+				? { value: [filterOfTable(FILTER_B, MESSAGE_UPDATE, "Update")] }
+				: { value: [filterOfTable(FILTER_A, MESSAGE_CREATE, "Create")], "@odata.nextLink": `${API_URL}sdkmessagefilters?$skiptoken=2` };
+		const { http, calls } = createFakeHttp({ "sdkmessagefilters?": pages });
+		const operations = pluginRegistrationOperations(http);
+		await expect(operations.listMessagesForTable({ table: "account" })).resolves.toHaveLength(2);
+		expect(calls).toHaveLength(2);
+		await expect(operations.listMessagesForTable({ table: "account' or 1 eq 1" })).rejects.toMatchObject({ code: "InvalidArgument" });
+		expect(calls).toHaveLength(2);
+	});
+});
+
+describe("pluginRegistrationOperations.listTablesForMessage", () => {
+	const filterOfMessage = (filterId: string, table: string | null, secondary: string | null = "none") => ({
+		sdkmessagefilterid: filterId,
+		primaryobjecttypecode: table,
+		secondaryobjecttypecode: secondary,
+	});
+
+	it("reads only the filters of that message that allow custom steps", async () => {
+		const { http, calls } = createFakeHttp({ "sdkmessagefilters?": { value: [filterOfMessage(FILTER_A, "account")] } });
+		await pluginRegistrationOperations(http).listTablesForMessage({ messageId: `{${MESSAGE_UPDATE.toUpperCase()}}` });
+		expect(calls.map((call) => call.path)).toEqual([
+			"sdkmessagefilters?$select=sdkmessagefilterid,primaryobjecttypecode,secondaryobjecttypecode" +
+				`&$filter=_sdkmessageid_value eq ${MESSAGE_UPDATE} and iscustomprocessingstepallowed eq true and isvisible eq true`,
+		]);
+	});
+
+	it("returns each Table with its filter id, sorted by logical name, for a message that needs a Table", async () => {
+		const { http } = createFakeHttp({
+			"sdkmessagefilters?": { value: [filterOfMessage(FILTER_B.toUpperCase(), "contact"), filterOfMessage(FILTER_A, "account")] },
+		});
+		await expect(pluginRegistrationOperations(http).listTablesForMessage({ messageId: MESSAGE_UPDATE })).resolves.toEqual({
+			tables: [
+				{ table: "account", filterId: FILTER_A },
+				{ table: "contact", filterId: FILTER_B },
+			],
+			allowsNoTable: false,
+			noTableFilterId: null,
+		});
+	});
+
+	it.each([
+		["the platform's 'none'", "none"],
+		["an empty Table", ""],
+		["no Table at all", null],
+	])("says a message can be registered with no Table when a filter has %s", async (_label, table) => {
+		const { http } = createFakeHttp({ "sdkmessagefilters?": { value: [filterOfMessage(FILTER_A, table)] } });
+		await expect(pluginRegistrationOperations(http).listTablesForMessage({ messageId: MESSAGE_SCORE })).resolves.toEqual({
+			tables: [],
+			allowsNoTable: true,
+			noTableFilterId: FILTER_A,
+		});
+	});
+
+	it("says a message can be registered with no Table when it has no filter", async () => {
+		const { http } = createFakeHttp({ "sdkmessagefilters?": { value: [] } });
+		await expect(pluginRegistrationOperations(http).listTablesForMessage({ messageId: MESSAGE_UNBOUND })).resolves.toEqual({
+			tables: [],
+			allowsNoTable: true,
+			noTableFilterId: null,
+		});
+	});
+
+	it("keeps the Tables of a message that can also be registered with no Table", async () => {
+		const { http } = createFakeHttp({ "sdkmessagefilters?": { value: [filterOfMessage(FILTER_A, "account"), filterOfMessage(FILTER_B, "none")] } });
+		await expect(pluginRegistrationOperations(http).listTablesForMessage({ messageId: MESSAGE_ASSIGN })).resolves.toEqual({
+			tables: [{ table: "account", filterId: FILTER_A }],
+			allowsNoTable: true,
+			noTableFilterId: FILTER_B,
+		});
+	});
+
+	it("gives a Table once, with the filter that has no secondary Table when there is one", async () => {
+		const { http } = createFakeHttp({
+			"sdkmessagefilters?": {
+				value: [
+					filterOfMessage(FILTER_A, "account", "contact"),
+					filterOfMessage(FILTER_B, "account", null),
+					filterOfMessage(FILTER_C, "contact", "lead"),
+					filterOfMessage(FILTER_D, "contact", "account"),
+				],
+			},
+		});
+		await expect(pluginRegistrationOperations(http).listTablesForMessage({ messageId: MESSAGE_ASSIGN })).resolves.toMatchObject({
+			tables: [
+				{ table: "account", filterId: FILTER_B },
+				{ table: "contact", filterId: FILTER_C },
+			],
+			allowsNoTable: false,
+		});
+	});
+
+	it("follows every page and rejects a bad id before any read", async () => {
+		const pages = (_method: string, path: string): unknown =>
+			decodeURIComponent(path).includes("$skiptoken")
+				? { value: [filterOfMessage(FILTER_B, "contact")] }
+				: { value: [filterOfMessage(FILTER_A, "account")], "@odata.nextLink": `${API_URL}sdkmessagefilters?$skiptoken=2` };
+		const { http, calls } = createFakeHttp({ "sdkmessagefilters?": pages });
+		const operations = pluginRegistrationOperations(http);
+		const result = await operations.listTablesForMessage({ messageId: MESSAGE_UPDATE });
+		expect(result.tables.map((entry) => entry.table)).toEqual(["account", "contact"]);
+		expect(calls).toHaveLength(2);
+		await expect(operations.listTablesForMessage({ messageId: "nope" })).rejects.toMatchObject({ code: "InvalidArgument" });
+		expect(calls).toHaveLength(2);
+	});
+});

@@ -28,6 +28,7 @@ import {
 	type FormDiagnostics,
 	type FormState,
 	type GeneratedUrls,
+	type MessageTables,
 	type NamedFetchXml,
 	type PageContext,
 	type PageTarget,
@@ -74,10 +75,12 @@ import {
 	type Solution,
 	type SolutionLayerRequest,
 	type SolutionLayers,
+	type StepMessage,
 	type StepStateChange,
 	type StepStateResult,
 	type SystemForm,
 	type SystemUser,
+	type TableMessage,
 	type TableAutomation,
 	type TableMetadata,
 	type TargetRequest,
@@ -171,6 +174,9 @@ export interface CommandMap {
 	"pluginRegistration.getStep": { args: { id: string }; result: RegistrationStepDetails | null; kind: "query" };
 	"pluginRegistration.getLayers": { args: RegistrationLayersRequest; result: SolutionLayers; kind: "query" };
 	"pluginRegistration.setStepState": { args: StepStateChange; result: StepStateResult; kind: "mutation" };
+	"pluginRegistration.listMessages": { args: void; result: StepMessage[]; kind: "query" };
+	"pluginRegistration.listMessagesForTable": { args: { table: string }; result: TableMessage[]; kind: "query" };
+	"pluginRegistration.listTablesForMessage": { args: { messageId: string }; result: MessageTables; kind: "query" };
 	"transport.listEntities": { args: void; result: EntitySummary[]; kind: "query" };
 	"transport.listViews": { args: { entityLogicalName: string }; result: SavedView[]; kind: "query" };
 	"transport.getEntityMetadata": { args: { logicalName: string }; result: TransportEntityMetadata; kind: "query" };

@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 
-import { matchRange, moreOptionsText, type PickerOption, rankPickerOptions, searchPicker } from "./pickerSearch";
+import { matchRange, moreOptionsText, type SearchPickerOption, rankPickerOptions, searchPicker } from "./pickerSearch";
 
-const OPTIONS: PickerOption[] = [
+const OPTIONS: SearchPickerOption[] = [
 	{ value: "accountnumber", text: "accountnumber", secondary: "Account Number" },
 	{ value: "name", text: "name", secondary: "Account Name" },
 	{ value: "numberofemployees", text: "numberofemployees", secondary: "Number of Employees" },
@@ -10,7 +10,7 @@ const OPTIONS: PickerOption[] = [
 	{ value: "new_number", text: "new_number", secondary: "Reference" },
 ];
 
-const values = (options: readonly PickerOption[]): string[] => options.map((option) => option.value);
+const values = (options: readonly SearchPickerOption[]): string[] => options.map((option) => option.value);
 
 describe("rankPickerOptions", () => {
 	it("keeps every option in its order for an empty query", () => {
@@ -30,7 +30,7 @@ describe("rankPickerOptions", () => {
 	});
 
 	it("keeps the original order within a rank", () => {
-		const options: PickerOption[] = [
+		const options: SearchPickerOption[] = [
 			{ value: "b", text: "beta", secondary: "x" },
 			{ value: "a", text: "alpha", secondary: "be" },
 			{ value: "c", text: "best" },
@@ -39,7 +39,7 @@ describe("rankPickerOptions", () => {
 	});
 
 	it("finds an operator by its meaning", () => {
-		const operators: PickerOption[] = [
+		const operators: SearchPickerOption[] = [
 			{ value: "ne", text: "ne", secondary: "Not equal to the value." },
 			{ value: "eq", text: "eq", secondary: "Equal to the value." },
 		];
@@ -49,7 +49,7 @@ describe("rankPickerOptions", () => {
 });
 
 describe("searchPicker", () => {
-	const many: PickerOption[] = Array.from({ length: 120 }, (_, index) => ({ value: `c${index}`, text: `column${String(index).padStart(3, "0")}` }));
+	const many: SearchPickerOption[] = Array.from({ length: 120 }, (_, index) => ({ value: `c${index}`, text: `column${String(index).padStart(3, "0")}` }));
 
 	it("renders at most the cap and counts the rest", () => {
 		const search = searchPicker(many, "");

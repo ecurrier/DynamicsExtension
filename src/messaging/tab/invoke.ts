@@ -25,6 +25,7 @@ const COMMAND_TIMEOUTS: Partial<Record<CommandName, number>> = {
 	"pluginPackages.update": 180_000,
 	"pluginRegistration.getRegistration": 90_000,
 	"pluginRegistration.setStepState": 120_000,
+	"pluginRegistration.listMessages": 90_000,
 	"global.showEnvironmentAlert": ALERT_COMMAND_TIMEOUT_MS,
 	"global.clearEnvironmentAlert": ALERT_COMMAND_TIMEOUT_MS,
 	"transport.listEntities": 90_000,

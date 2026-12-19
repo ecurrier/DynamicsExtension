@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 
+import { rankPickerOptions } from "@/shared/lib";
 import { nodeAtPath, serializeFetchXml, type XmlElement } from "@/shared/lib/fetchxml";
 import { type QueryTable, type QueryTableSummary } from "@/shared/types";
 import { ACCOUNT, parse } from "@/test/queryTree";
 
-import { rankPickerOptions } from "./pickerSearch";
 import { linkRelationships, matchingRelationship, pickRelationship, relationshipOptions } from "./relationships";
 
 const PARENT: QueryTable = {

@@ -3,7 +3,7 @@ import { useMemo } from "react";
 
 import { describeError } from "@/shared/lib";
 
-import { InPane, SearchPicker } from "../editors";
+import { InPane, QuerySearchPicker } from "../editors";
 import { type QueryGateway } from "../hooks";
 import { tableOptions } from "../lib";
 import { useQueryBuilder } from "../store";
@@ -27,7 +27,7 @@ export const TableField = ({ gateway, value, onPick }: TableFieldProps) => {
 				<Spinner size="tiny" label="Loading the Tables" labelPosition="after" />
 			) : (
 				<InPane>
-					<SearchPicker label="Table" kind="table" value={value} options={options} placeholder="Type to find a Table" onPick={onPick} />
+					<QuerySearchPicker label="Table" kind="table" value={value} options={options} placeholder="Type to find a Table" onPick={onPick} />
 				</InPane>
 			)}
 		</Field>

@@ -1,8 +1,8 @@
+import { type SearchPickerOption } from "@/shared/lib";
 import { attributeValue, type FetchXmlDocument, type NodePath, type XmlElement } from "@/shared/lib/fetchxml";
 import { type QueryTable, type QueryTableSummary } from "@/shared/types";
 
 import { setAttributes } from "./attributeEdits";
-import { type PickerOption } from "./pickerSearch";
 import { type NamesLead } from "./rowSummary";
 import { type ChangeResult } from "./treeEdits";
 
@@ -64,7 +64,7 @@ export const relationshipText = (relationship: LinkRelationship, tables: readonl
 	return lead === "display" && display !== "" ? display : relationship.name;
 };
 
-export const relationshipOptions = (relationships: readonly LinkRelationship[], tables: readonly QueryTableSummary[], lead: NamesLead): PickerOption[] =>
+export const relationshipOptions = (relationships: readonly LinkRelationship[], tables: readonly QueryTableSummary[], lead: NamesLead): SearchPickerOption[] =>
 	relationships.map((relationship) => {
 		const display = displayOf(tables, relationship.name);
 		const other = lead === "display" ? relationship.name : display;

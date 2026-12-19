@@ -12,4 +12,7 @@ export const pluginRegistrationHandlers = defineHandlers({
 	"pluginRegistration.getStep": (request) => runOperation(() => operations().getStep(request)),
 	"pluginRegistration.getLayers": (request) => runOperation(() => operations().getLayers(request)),
 	"pluginRegistration.setStepState": (change) => runOperation(() => operations().setStepState(change)),
+	"pluginRegistration.listMessages": () => runOperation(() => operations().listMessages()),
+	"pluginRegistration.listMessagesForTable": (request) => runOperation(() => operations().listMessagesForTable(request)),
+	"pluginRegistration.listTablesForMessage": (request) => runOperation(() => operations().listTablesForMessage(request)),
 });

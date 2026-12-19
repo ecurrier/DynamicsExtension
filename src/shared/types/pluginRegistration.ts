@@ -131,6 +131,29 @@ export interface StepStateResult {
 	failed: StepStateFailure[];
 }
 
+export interface StepMessage {
+	id: string;
+	name: string;
+	isCustomApi: boolean;
+}
+
+export interface TableMessage {
+	id: string;
+	name: string;
+	filterId: string;
+}
+
+export interface MessageTable {
+	table: string;
+	filterId: string;
+}
+
+export interface MessageTables {
+	tables: MessageTable[];
+	allowsNoTable: boolean;
+	noTableFilterId: string | null;
+}
+
 export type RegistrationGrouping = "assembly" | "table" | "message";
 
 export type RegistrationGroupSubject =

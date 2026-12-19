@@ -18,6 +18,7 @@ export * from "./formEvents";
 export * from "./guid";
 export * from "./hosts";
 export * from "./odata";
+export * from "./pickerSearch";
 export * from "./pluralName";
 export * from "./recordUrl";
 export * from "./solutions";

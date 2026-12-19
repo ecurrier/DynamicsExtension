@@ -1,9 +1,7 @@
 import { Combobox, makeStyles, mergeClasses, Option, tokens } from "@fluentui/react-components";
 import { type MouseEvent, useState } from "react";
 
-import { type ControlKind, CONTROL_SIZES, matchRange, moreOptionsText, type PickerOption, searchPicker } from "../lib";
-import { useInPane } from "./EditingContext";
-import { fittedControl } from "./measureText";
+import { matchRange, moreOptionsText, searchPicker, type SearchPickerOption } from "@/shared/lib";
 
 const NO_MATCHES = "\u0000no-matches";
 const MORE = "\u0000more";
@@ -13,7 +11,7 @@ const useStyles = makeStyles({
 		minWidth: "unset",
 		flexShrink: 0,
 	},
-	full: {
+	field: {
 		minWidth: 0,
 		width: "100%",
 	},
@@ -25,9 +23,13 @@ const useStyles = makeStyles({
 	mono: {
 		fontFamily: tokens.fontFamilyMonospace,
 	},
-	listbox: {
+	contentListbox: {
 		minWidth: "220px",
 		maxWidth: "420px",
+		maxHeight: "320px",
+	},
+	fieldListbox: {
+		minWidth: "220px",
 		maxHeight: "320px",
 	},
 	option: {
@@ -68,27 +70,50 @@ const Highlighted = ({ text, query, className }: HighlightedProps) => {
 	);
 };
 
+export type SearchPickerAppearance = "field" | "inline";
+
+export type SearchPickerListWidth = "field" | "content";
+
+export interface SearchPickerFit {
+	readonly width: number;
+	readonly clipped: boolean;
+}
+
 export interface SearchPickerProps {
 	label: string;
 	value: string | null;
-	options: readonly PickerOption[];
-	kind: ControlKind;
+	options: readonly SearchPickerOption[];
+	onPick: (value: string) => void;
+	appearance?: SearchPickerAppearance;
+	listWidth?: SearchPickerListWidth;
+	fit?: (text: string) => SearchPickerFit;
+	monospace?: boolean;
 	text?: string;
 	placeholder?: string;
 	disabled?: boolean;
-	onPick: (value: string) => void;
 }
 
-export const SearchPicker = ({ label, value, options, kind, text, placeholder = "(select)", disabled = false, onPick }: SearchPickerProps) => {
+export const SearchPicker = ({
+	label,
+	value,
+	options,
+	onPick,
+	appearance = "field",
+	listWidth = appearance === "field" ? "field" : "content",
+	fit,
+	monospace = false,
+	text,
+	placeholder = "(select)",
+	disabled = false,
+}: SearchPickerProps) => {
 	const styles = useStyles();
-	const inPane = useInPane();
 	const [open, setOpen] = useState(false);
 	const [query, setQuery] = useState<string | null>(null);
 	const selected = value === null ? undefined : options.find((option) => option.value === value);
 	const shown = selected?.text ?? text ?? value ?? "";
 	const search = searchPicker(options, query ?? "", value);
-	const fitted = fittedControl(kind, shown || placeholder, "picker");
-	const monospace = CONTROL_SIZES[kind].monospace;
+	const inline = appearance === "inline";
+	const fitted = inline && fit ? fit(shown || placeholder) : null;
 
 	const startSearch = () => {
 		setQuery("");
@@ -104,15 +129,15 @@ export const SearchPicker = ({ label, value, options, kind, text, placeholder = 
 		<Combobox
 			freeform
 			disabled={disabled}
-			size={inPane ? "medium" : "small"}
-			appearance={inPane ? "outline" : "underline"}
+			size={inline ? "small" : "medium"}
+			appearance={inline ? "underline" : "outline"}
 			aria-label={label}
-			title={!inPane && fitted.clipped ? shown : undefined}
-			className={inPane ? styles.full : styles.inline}
-			style={inPane ? undefined : { width: `${fitted.width}px` }}
+			title={fitted?.clipped ? shown : undefined}
+			className={inline ? styles.inline : styles.field}
+			style={fitted ? { width: `${fitted.width}px` } : undefined}
 			input={{ className: mergeClasses(styles.input, monospace && styles.mono) }}
-			listbox={{ className: styles.listbox }}
-			positioning={{ matchTargetSize: undefined }}
+			listbox={{ className: listWidth === "field" ? styles.fieldListbox : styles.contentListbox }}
+			positioning={{ matchTargetSize: listWidth === "field" ? "width" : undefined }}
 			open={open}
 			value={query ?? shown}
 			placeholder={query === null ? placeholder : shown || placeholder}
