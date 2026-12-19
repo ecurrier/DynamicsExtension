@@ -1,0 +1,122 @@
+export const STEP_STAGE = {
+	PreValidation: 10,
+	PreOperation: 20,
+	PostOperation: 40,
+} as const;
+
+export const STEP_MODE = {
+	Synchronous: 0,
+	Asynchronous: 1,
+} as const;
+
+export const STEP_STAGE_LABELS: Record<number, string> = {
+	[STEP_STAGE.PreValidation]: "PreValidation",
+	[STEP_STAGE.PreOperation]: "PreOperation",
+	[STEP_STAGE.PostOperation]: "PostOperation",
+};
+
+export const STEP_MODE_LABELS: Record<number, string> = {
+	[STEP_MODE.Synchronous]: "Synchronous",
+	[STEP_MODE.Asynchronous]: "Asynchronous",
+};
+
+export type ImageType = "PreImage" | "PostImage" | "Both";
+
+export const IMAGE_TYPE_CODES: Record<ImageType, number> = {
+	PreImage: 0,
+	PostImage: 1,
+	Both: 2,
+};
+
+export interface RegistrationPackage {
+	id: string;
+	name: string;
+	uniqueName: string;
+	version: string | null;
+	isManaged: boolean;
+	modifiedOn: string | null;
+	modifiedBy: string | null;
+}
+
+export interface RegistrationAssembly {
+	id: string;
+	packageId: string | null;
+	name: string;
+	version: string | null;
+	isManaged: boolean;
+	modifiedOn: string | null;
+}
+
+export interface RegistrationPluginType {
+	id: string;
+	assemblyId: string;
+	typeName: string;
+	isWorkflowActivity: boolean;
+	isManaged: boolean;
+}
+
+export interface RegistrationImage {
+	id: string;
+	type: ImageType;
+	name: string;
+	entityAlias: string;
+	columns: string[];
+	messagePropertyName: string;
+}
+
+export interface RegistrationUser {
+	id: string;
+	name: string | null;
+}
+
+export interface RegistrationStep {
+	id: string;
+	name: string;
+	pluginTypeId: string;
+	pluginTypeName: string;
+	message: string;
+	table: string | null;
+	stage: number;
+	mode: number;
+	executionOrder: number;
+	enabled: boolean;
+	isManaged: boolean;
+	filteringColumns: string[];
+	description: string | null;
+	runAsUser: RegistrationUser | null;
+	asyncAutoDelete: boolean;
+	unsecureConfiguration: string | null;
+	hasSecureConfiguration: boolean;
+	images: RegistrationImage[];
+}
+
+export interface Registration {
+	packages: RegistrationPackage[];
+	assemblies: RegistrationAssembly[];
+	pluginTypes: RegistrationPluginType[];
+	steps: RegistrationStep[];
+}
+
+export type RegistrationGrouping = "assembly" | "table" | "message";
+
+export type RegistrationGroupSubject =
+	| { kind: "package"; package: RegistrationPackage }
+	| { kind: "assembly"; assembly: RegistrationAssembly }
+	| { kind: "pluginType"; pluginType: RegistrationPluginType }
+	| { kind: "table"; table: string | null }
+	| { kind: "message"; message: string };
+
+export type RegistrationGroup = RegistrationGroupSubject & {
+	key: string;
+	stepCount: number;
+	groups: RegistrationGroup[];
+	stepIds: string[];
+};
+
+export type StepWarning = "updateWithoutFilteringColumns" | "imageWithAllColumns" | "duplicateStep";
+
+export interface StepFilters {
+	hideManaged: boolean;
+	onlyDisabled: boolean;
+	onlyWithWarning: boolean;
+}

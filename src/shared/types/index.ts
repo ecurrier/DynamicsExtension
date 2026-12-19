@@ -5,6 +5,7 @@ export * from "./traces";
 export * from "./environmentVariables";
 export * from "./pluginSteps";
 export * from "./pluginPackages";
+export * from "./pluginRegistration";
 export * from "./transport";
 export * from "./investigate";
 export * from "./privileges";
