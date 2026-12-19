@@ -5,7 +5,10 @@ import { ConnectionPicker } from "@/shared/components";
 import { type ConnectionTarget } from "@/shared/connections";
 import { type Environment } from "@/shared/storage";
 
-const NARROW_HEADER = "@container (max-width: 559px)";
+import { type RegistrationSolutionChoice } from "./hooks";
+import { SolutionPicker } from "./SolutionPicker";
+
+const NARROW_HEADER = "@container (max-width: 619px)";
 
 const useStyles = makeStyles({
 	bar: {
@@ -49,6 +52,11 @@ const useStyles = makeStyles({
 			width: "100%",
 		},
 	},
+	solution: {
+		flexShrink: 1,
+		width: "240px",
+		minWidth: "140px",
+	},
 	spacer: {
 		flexGrow: 1,
 	},
@@ -62,6 +70,7 @@ interface PluginRegistrationHeaderProps {
 	connection: ConnectionTarget;
 	environments: Environment[];
 	connecting: boolean;
+	solution: RegistrationSolutionChoice;
 	canReload: boolean;
 	reloading: boolean;
 	onConnectionChange: (connection: ConnectionTarget) => void;
@@ -73,6 +82,7 @@ export const PluginRegistrationHeader = ({
 	connection,
 	environments,
 	connecting,
+	solution,
 	canReload,
 	reloading,
 	onConnectionChange,
@@ -89,6 +99,9 @@ export const PluginRegistrationHeader = ({
 			</div>
 			<div className={styles.picker}>
 				<ConnectionPicker value={connection} environments={environments} disabled={connecting} onChange={onConnectionChange} />
+			</div>
+			<div className={styles.solution}>
+				<SolutionPicker choice={solution} disabled={connecting} />
 			</div>
 			<div className={styles.spacer} />
 			<Tooltip content="Reload the Registration" relationship="label">

@@ -13,7 +13,7 @@
 			.filter((value) => Number.isInteger(value) && value > 0)
 	);
 	// These items survive a reload of the same tab, so the Query Builder's remembered Queries can be checked.
-	const persistedKeys = { local: ["workingQuery", "queryHistory", "storedQueries", "registrationGrouping"], session: [] };
+	const persistedKeys = { local: ["workingQuery", "queryHistory", "storedQueries", "registrationGrouping", "registrationSolutions"], session: [] };
 	const persistedKey = (areaName, key) => `harness:${areaName}:${key}`;
 	const persist = (areaName, key, value) => {
 		if (!(persistedKeys[areaName] ?? []).includes(key)) {
@@ -306,7 +306,7 @@
 			refusal ? jsonResponse({ error: { code: "0x80040203", message: refusal.message } }, refusal.status) : new Response(null, { status: 204 });
 		if (path === "sdkmessageprocessingstepimages" && method === "POST") {
 			logWrite("POST", path, JSON.parse(init?.body ?? "{}"));
-			const created = createSeededImage(JSON.parse(init?.body ?? "{}"));
+			const created = createSeededImage(JSON.parse(init?.body ?? "{}"), solutionHeaderOf(init));
 			return created.refusal ? refusalResponse(created.refusal) : jsonResponse(toImageRecord(created.step, created.image), 201);
 		}
 		if (path.startsWith("sdkmessageprocessingstepimages(") && method !== "GET") {
@@ -357,6 +357,18 @@
 		if (path.startsWith("sdkmessageprocessingsteps(")) {
 			const step = pluginSteps.find((candidate) => path.includes(candidate.id));
 			return step ? jsonResponse(toStepRecord(step)) : jsonResponse({ error: { message: "Not found" } }, 404);
+		}
+		if (path.startsWith("solutions?")) {
+			return SOLUTIONS_REFUSAL ? refusalResponse(SOLUTIONS_REFUSAL) : jsonResponse({ value: solutionRecords(path) });
+		}
+		if (path.startsWith("solutioncomponents?")) {
+			return jsonResponse({ value: solutionComponentRecords(path) });
+		}
+		if (path === "AddSolutionComponent" && method === "POST") {
+			const body = JSON.parse(init?.body ?? "{}");
+			logWrite("POST", path, body);
+			const refusal = addSeededStepToSolution(body);
+			return refusal ? refusalResponse(refusal) : jsonResponse({ id: guid(4790) });
 		}
 		if (path.startsWith("sdkmessages?")) {
 			return jsonResponse(messageRecordsPage(path, url));
@@ -624,27 +636,31 @@
 			unsecureConfiguration: null,
 			secureConfiguration: null,
 			hasActiveLayer: !isManaged,
+			solutions: [],
 			images: [],
 			...overrides,
 		};
 	};
 	const ERP_CONFIGURATION = '{"endpoint":"erp-dev"}';
 	const pluginSteps = [
-		seedStep(0, guid(4200), "Create", "account", 10),
-		seedStep(1, guid(4201), "Update", "contact", 40, { filteringColumns: ["emailaddress1", "telephone1"] }),
+		seedStep(0, guid(4200), "Create", "account", 10, { solutions: ["ContosoCore"] }),
+		seedStep(1, guid(4201), "Update", "contact", 40, { filteringColumns: ["emailaddress1", "telephone1"], solutions: ["ContosoCore"] }),
 		seedStep(2, guid(4204), "Update", "account", 20, {
+			solutions: ["ContosoCore", "ContosoPlugins"],
 			filteringColumns: ["creditlimit", "creditonhold"],
 			description: "Stops an update that takes the account over its credit limit.",
 			images: [seedImage(0, "PreImage", ["creditlimit", "creditonhold", "name"])],
 		}),
 		seedStep(3, guid(4204), "Create", "account", 20),
 		seedStep(4, guid(4205), "Create", "account", 40, {
+			solutions: ["ContosoPlugins"],
 			mode: 1,
 			asyncAutoDelete: true,
 			unsecureConfiguration: ERP_CONFIGURATION,
 			secureConfiguration: { id: guid(4601), value: '{"erpKey":"only an administrator reads this"}', readable: false },
 		}),
 		seedStep(5, guid(4205), "Update", "account", 40, {
+			solutions: ["ContosoPlugins"],
 			mode: 1,
 			asyncAutoDelete: true,
 			filteringColumns: ["name", "creditlimit", "primarycontactid"],
@@ -655,6 +671,7 @@
 		seedStep(6, guid(4206), "Update", "account", 40, { executionOrder: 2, enabled: false }),
 		seedStep(7, guid(4206), "Update", "account", 40, { mode: 1, executionOrder: 2, filteringColumns: ["name", "ownerid"] }),
 		seedStep(8, guid(4207), "Update", "salesorder", 20, {
+			solutions: ["ContosoPlugins"],
 			name: "Recalculate order totals when the discount changes",
 			filteringColumns: ["discountpercentage"],
 		}),
@@ -1078,6 +1095,130 @@
 	const imageRecords = (stepId) =>
 		pluginSteps.filter((step) => !stepId || step.id === stepId).flatMap((step) => step.images.map((image) => toImageRecord(step, image)));
 	const refusedImages = seededStepsIn("registrationFailImage");
+	const SOLUTION_HEADER = "MSCRM.SolutionUniqueName";
+	const DEFAULT_SOLUTION_NAME = "Default";
+	const STEP_COMPONENT_TYPE = 92;
+	const seedSolution = (index, uniqueName, friendlyName, prefix, overrides = {}) => ({
+		id: guid(4700 + index),
+		uniqueName,
+		friendlyName,
+		prefix,
+		isManaged: false,
+		isVisible: true,
+		...overrides,
+	});
+	const registrationSolutions = [
+		seedSolution(0, DEFAULT_SOLUTION_NAME, "Default Solution", "new"),
+		seedSolution(1, "Active", "Active Solution", "new", { isVisible: false }),
+		seedSolution(2, "ContosoPlugins", "Contoso Plug-ins", "contoso"),
+		seedSolution(3, "ContosoCore", "Contoso Core", "contoso"),
+		seedSolution(4, "IntegrationSandbox", "Integration Sandbox", "sbx"),
+		seedSolution(5, "ContosoFieldService", "Contoso Field Service", "cfs"),
+		seedSolution(6, "FabrikamIntegration", "Fabrikam Integration", "fabrikam", { isManaged: true }),
+	];
+	const SOLUTIONS_REFUSAL =
+		new URLSearchParams(location.search).get("registrationFailSolutions") === "1"
+			? { status: 403, message: "Principal user is missing prvReadSolution privilege. (harness)" }
+			: null;
+	const sameSolutionName = (left, right) => String(left).trim().toLowerCase() === String(right).trim().toLowerCase();
+	const isDefaultSolutionName = (uniqueName) => sameSolutionName(uniqueName, DEFAULT_SOLUTION_NAME);
+	const seededSolution = (uniqueName) => registrationSolutions.find((candidate) => sameSolutionName(candidate.uniqueName, uniqueName));
+	const defaultSolutionFirst = (left, right) =>
+		Number(!left.isDefault) - Number(!right.isDefault) ||
+		left.friendlyName.localeCompare(right.friendlyName, undefined, { sensitivity: "base" }) ||
+		left.uniqueName.localeCompare(right.uniqueName);
+	const toSolutionRecord = (solution) => ({
+		solutionid: solution.id,
+		uniquename: solution.uniqueName,
+		friendlyname: solution.friendlyName,
+		ismanaged: solution.isManaged,
+		isvisible: solution.isVisible,
+		publisherid: { customizationprefix: solution.prefix },
+	});
+	const solutionRecords = (path) =>
+		registrationSolutions
+			.filter(
+				(solution) =>
+					(path.includes(`uniquename eq '${DEFAULT_SOLUTION_NAME}'`) && isDefaultSolutionName(solution.uniqueName)) ||
+					((!path.includes("ismanaged eq false") || !solution.isManaged) && (!path.includes("isvisible eq true") || solution.isVisible))
+			)
+			.map(toSolutionRecord);
+	const listRegistrationSolutions = () =>
+		registrationSolutions
+			.filter((solution) => isDefaultSolutionName(solution.uniqueName) || (!solution.isManaged && solution.isVisible))
+			.map((solution) => ({
+				uniqueName: solution.uniqueName,
+				friendlyName: solution.friendlyName,
+				publisherPrefix: solution.prefix,
+				isDefault: isDefaultSolutionName(solution.uniqueName),
+			}))
+			.sort(defaultSolutionFirst);
+	const solutionsHolding = (step) =>
+		[DEFAULT_SOLUTION_NAME, ...(step.hasActiveLayer ? ["Active"] : []), ...(step.isManaged ? ["FabrikamIntegration"] : []), ...step.solutions].map(
+			seededSolution
+		);
+	const solutionComponentRecords = (path) => {
+		const step = seededStep(path.match(/objectid eq ([0-9a-f-]{36})/)?.[1]);
+		if (!step || !path.includes(`componenttype eq ${STEP_COMPONENT_TYPE}`)) {
+			return [];
+		}
+		return solutionsHolding(step).map((solution, index) => ({
+			solutioncomponentid: guid(4800 + index),
+			objectid: step.id,
+			componenttype: STEP_COMPONENT_TYPE,
+			solutionid: toSolutionRecord(solution),
+		}));
+	};
+	const listStepSolutions = (stepId) => {
+		const step = seededStep(stepId);
+		return (step ? solutionsHolding(step) : [])
+			.filter((solution) => isDefaultSolutionName(solution.uniqueName) || solution.isVisible)
+			.map((solution) => ({
+				uniqueName: solution.uniqueName,
+				friendlyName: solution.friendlyName,
+				isManaged: solution.isManaged,
+				isDefault: isDefaultSolutionName(solution.uniqueName),
+			}))
+			.sort(defaultSolutionFirst);
+	};
+	const solutionNotFound = (uniqueName) => ({ status: 400, message: `The solution ${uniqueName} does not exist in this environment. (harness)` });
+	const refusedAdditions = seededStepsIn("registrationFailAddToSolution");
+	const addStepToSolutionBody = (args) => ({
+		ComponentId: args.id,
+		ComponentType: STEP_COMPONENT_TYPE,
+		SolutionUniqueName: String(args.solution).trim(),
+		AddRequiredComponents: false,
+	});
+	const addSeededStepToSolution = (body) => {
+		const step = seededStep(String(body.ComponentId).toLowerCase());
+		if (!step || body.ComponentType !== STEP_COMPONENT_TYPE) {
+			return stepNotFound(body.ComponentId);
+		}
+		const solution = seededSolution(body.SolutionUniqueName);
+		if (!solution) {
+			return solutionNotFound(body.SolutionUniqueName);
+		}
+		if (solution.isManaged) {
+			return { status: 400, message: `The solution ${solution.friendlyName} is managed. Components cannot be added to it. (harness)` };
+		}
+		if (refusedAdditions.has(step.id)) {
+			return { status: 403, message: `The step ${step.name} cannot be added to the solution ${solution.friendlyName} by this user. (harness)` };
+		}
+		if (!solutionsHolding(step).includes(solution)) {
+			step.solutions.push(solution.uniqueName);
+		}
+		return null;
+	};
+	const solutionHeaderOf = (init) => init?.headers?.[SOLUTION_HEADER] ?? null;
+	const solutionHeaderFor = (solution) =>
+		typeof solution === "string" && solution.trim() !== "" && !isDefaultSolutionName(solution) ? solution.trim() : null;
+	const createInSolution = (solution) => {
+		if (solution === null) {
+			return null;
+		}
+		console.log("[harness]", SOLUTION_HEADER, solution);
+		return seededSolution(solution) ? null : solutionNotFound(solution);
+	};
 	let createdImages = 0;
 	const imageNotFound = (id) => ({ status: 404, message: `sdkmessageprocessingstepimage With Id = ${id} Does Not Exist` });
 	const imageRefusal = (step) =>
@@ -1122,11 +1263,15 @@
 			image.columns = body.attributes ? String(body.attributes).split(",") : [];
 		}
 	};
-	const createSeededImage = (body) => {
+	const createSeededImage = (body, solution = null) => {
 		const stepId = boundId(body[IMAGE_STEP_BIND]);
 		const step = seededStep(stepId);
+		const refusedSolution = createInSolution(solution);
 		if (!step) {
 			return { refusal: stepNotFound(stepId) };
+		}
+		if (refusedSolution) {
+			return { refusal: refusedSolution };
 		}
 		if (imageRefusal(step)) {
 			return { refusal: imageRefusal(step) };
@@ -3860,7 +4005,7 @@
 		"pluginRegistration.createImage": (args) => {
 			const body = imageCreateBody(args);
 			logWrite("POST", "sdkmessageprocessingstepimages", body);
-			const created = createSeededImage(body);
+			const created = createSeededImage(body, solutionHeaderFor(args.solution));
 			orThrow(created.refusal);
 			return { id: created.image.id };
 		},
@@ -3872,6 +4017,16 @@
 		"pluginRegistration.deleteImage": (args) => {
 			logWrite("DELETE", `sdkmessageprocessingstepimages(${args.id})`);
 			orThrow(deleteSeededImage(args.id));
+		},
+		"pluginRegistration.listSolutions": () => {
+			orThrow(SOLUTIONS_REFUSAL);
+			return listRegistrationSolutions();
+		},
+		"pluginRegistration.getStepSolutions": (args) => listStepSolutions(String(args.id).toLowerCase()),
+		"pluginRegistration.addStepToSolution": (args) => {
+			const body = addStepToSolutionBody(args);
+			logWrite("POST", "AddSolutionComponent", body);
+			orThrow(addSeededStepToSolution(body));
 		},
 		"pluginRegistration.setStepState": (args) => {
 			const failed = [];
@@ -4024,6 +4179,15 @@
 			servicePrincipals$: { v: 1 },
 			...(new URLSearchParams(location.search).get("registrationConfirm") === "off"
 				? { settings: { pluginStepsRequireToggleConfirmation: false }, settings$: { v: 1 } }
+				: {}),
+			...(new URLSearchParams(location.search).get("registrationSolution")
+				? {
+						registrationSolutions: {
+							"https://org12345.crm.dynamics.com": new URLSearchParams(location.search).get("registrationSolution"),
+							"https://contoso-dev.crm.dynamics.com": new URLSearchParams(location.search).get("registrationSolution"),
+						},
+						registrationSolutions$: { v: 1 },
+					}
 				: {}),
 		},
 		"local"

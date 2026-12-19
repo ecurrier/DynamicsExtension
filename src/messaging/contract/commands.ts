@@ -60,6 +60,7 @@ import {
 	type RecordSnapshot,
 	type Registration,
 	type RegistrationLayersRequest,
+	type RegistrationSolution,
 	type RegistrationStepDetails,
 	type RestoreFormStateRequest,
 	type RestoreFormStateResult,
@@ -81,6 +82,8 @@ import {
 	type SolutionLayerRequest,
 	type SolutionLayers,
 	type StepMessage,
+	type StepSolution,
+	type StepSolutionAddition,
 	type StepStateChange,
 	type StepStateResult,
 	type StepUpdate,
@@ -191,6 +194,9 @@ export interface CommandMap {
 	"pluginRegistration.listMessages": { args: void; result: StepMessage[]; kind: "query" };
 	"pluginRegistration.listMessagesForTable": { args: { table: string }; result: TableMessage[]; kind: "query" };
 	"pluginRegistration.listTablesForMessage": { args: { messageId: string }; result: MessageTables; kind: "query" };
+	"pluginRegistration.listSolutions": { args: void; result: RegistrationSolution[]; kind: "query" };
+	"pluginRegistration.getStepSolutions": { args: { id: string }; result: StepSolution[]; kind: "query" };
+	"pluginRegistration.addStepToSolution": { args: StepSolutionAddition; result: void; kind: "mutation" };
 	"transport.listEntities": { args: void; result: EntitySummary[]; kind: "query" };
 	"transport.listViews": { args: { entityLogicalName: string }; result: SavedView[]; kind: "query" };
 	"transport.getEntityMetadata": { args: { logicalName: string }; result: TransportEntityMetadata; kind: "query" };

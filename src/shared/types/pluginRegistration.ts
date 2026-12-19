@@ -236,7 +236,32 @@ export interface SecureConfigurationRemoval {
 	id: string;
 }
 
-export interface ImageCreate {
+export interface RegistrationSolution {
+	uniqueName: string;
+	friendlyName: string;
+	publisherPrefix: string | null;
+	isDefault: boolean;
+}
+
+export type RegistrationSolutionChoices = Record<string, string>;
+
+export interface StepSolution {
+	uniqueName: string;
+	friendlyName: string;
+	isManaged: boolean;
+	isDefault: boolean;
+}
+
+export interface InSolution {
+	solution?: string | null;
+}
+
+export interface StepSolutionAddition {
+	id: string;
+	solution: string;
+}
+
+export interface ImageCreate extends InSolution {
 	stepId: string;
 	type: ImageType;
 	entityAlias: string;

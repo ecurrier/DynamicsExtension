@@ -75,7 +75,10 @@ export const MultiSelectPicker = ({
 					value={query}
 					selectedOptions={selected}
 					onChange={(event) => setQuery(event.target.value)}
-					onOptionSelect={(_, data) => onChange(data.selectedOptions)}>
+					onOptionSelect={(_, data) => {
+						setQuery("");
+						onChange(data.selectedOptions);
+					}}>
 					{visible.length === 0 ? (
 						<Text size={200} className={styles.empty}>
 							Nothing matches that.

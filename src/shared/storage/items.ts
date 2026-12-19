@@ -8,6 +8,7 @@ import {
 	type PluginRegistrationLaunch,
 	type QueryBuilderLaunch,
 	type RegistrationGrouping,
+	type RegistrationSolutionChoices,
 	type ResultsShare,
 	type TemplateDefaults,
 	type SchemaToolsLaunch,
@@ -163,4 +164,9 @@ export const storedQueriesItem: StorageItem<StoredQueries> = storage.defineItem<
 export const registrationGroupingItem: StorageItem<RegistrationGrouping> = storage.defineItem<RegistrationGrouping, Record<string, unknown>>(
 	"local:registrationGrouping",
 	{ fallback: "assembly", version: 1 }
+);
+
+export const registrationSolutionsItem: StorageItem<RegistrationSolutionChoices> = storage.defineItem<RegistrationSolutionChoices, Record<string, unknown>>(
+	"local:registrationSolutions",
+	{ fallback: {}, version: 1 }
 );

@@ -614,3 +614,171 @@ describe("the harness stubs and routes for the Images of a step", () => {
 		expect((await sameStep(STEP))?.images).toMatchObject([{ id: PRE_IMAGE, columns: [] }]);
 	});
 });
+
+describe("the harness solutions behind the solution picker and the step modal", () => {
+	const ORIGIN = "https://contoso-dev.crm.dynamics.com";
+	const STEP_IN_ONE = "00000000-0000-4000-8000-000000004000";
+	const STEP_IN_TWO = "00000000-0000-4000-8000-000000004002";
+	const STEP_IN_NONE = "00000000-0000-4000-8000-000000004003";
+	const MISSING_STEP = "00000000-0000-4000-8000-000000004999";
+	const SOLUTION_LINE = /^\[harness\] (POST AddSolutionComponent|MSCRM\.SolutionUniqueName|POST sdkmessageprocessingstepimages)/;
+
+	const pair = (search = "") => {
+		const stubs = loadHarnessShim({ search });
+		const routes = loadHarnessShim({ search });
+		const overRoutes = pluginRegistrationOperations(createDataverseHttp({ origin: ORIGIN, fetchImpl: routes.fetch }));
+		const sameSolutions = async (id: string) => {
+			const [stubbed, fetched] = await Promise.all([stubs.invoke("pluginRegistration.getStepSolutions", { id }), overRoutes.getStepSolutions({ id })]);
+			expect(fetched).toEqual(stubbed);
+			return fetched.map((solution) => solution.uniqueName);
+		};
+		const sameRequests = () => {
+			const requests = (shim: typeof stubs) => shim.logs.filter((line) => SOLUTION_LINE.test(line));
+			expect(requests(routes)).toEqual(requests(stubs));
+			return requests(routes);
+		};
+		return { stubs, overRoutes, sameSolutions, sameRequests };
+	};
+
+	it("answers listSolutions the same way: the Default Solution, then four unmanaged solutions by friendly name, two with one publisher prefix", async () => {
+		const { stubs, overRoutes } = pair();
+		const [stubbed, fetched] = await Promise.all([stubs.invoke("pluginRegistration.listSolutions", undefined), overRoutes.listSolutions()]);
+		expect(fetched).toEqual(stubbed);
+		expect(fetched.map((solution) => [solution.uniqueName, solution.friendlyName, solution.publisherPrefix, solution.isDefault])).toEqual([
+			["Default", "Default Solution", "new", true],
+			["ContosoCore", "Contoso Core", "contoso", false],
+			["ContosoFieldService", "Contoso Field Service", "cfs", false],
+			["ContosoPlugins", "Contoso Plug-ins", "contoso", false],
+			["IntegrationSandbox", "Integration Sandbox", "sbx", false],
+		]);
+	});
+
+	it("serves the managed and the hidden solution over the route when the request does not leave them out", async () => {
+		const { overRoutes } = pair();
+		const routes = loadHarnessShim();
+		const response = await routes.fetch(`${ORIGIN}/api/data/v9.2/solutions?$select=uniquename`);
+		const body = (await response.json()) as { value: { uniquename: string }[] };
+		expect(body.value.map((record) => record.uniquename).sort()).toEqual([
+			"Active",
+			"ContosoCore",
+			"ContosoFieldService",
+			"ContosoPlugins",
+			"Default",
+			"FabrikamIntegration",
+			"IntegrationSandbox",
+		]);
+		expect((await overRoutes.listSolutions()).some((solution) => solution.uniqueName === "FabrikamIntegration")).toBe(false);
+	});
+
+	it("refuses to list the solutions when the parameter says so, over both Connections", async () => {
+		const { stubs, overRoutes } = pair("?registrationFailSolutions=1");
+		await expect(stubs.invoke("pluginRegistration.listSolutions", undefined)).rejects.toThrow("prvReadSolution");
+		await expect(overRoutes.listSolutions()).rejects.toThrow("prvReadSolution");
+	});
+
+	it("answers getStepSolutions the same way for every step, and never with the hidden Active solution", async () => {
+		const { overRoutes, sameSolutions } = pair();
+		const { steps } = await overRoutes.getRegistration();
+		const held = new Map<string, string[]>();
+		for (const step of steps) {
+			held.set(step.id.slice(-4), await sameSolutions(step.id));
+		}
+		expect(Object.fromEntries(held)).toEqual({
+			"4000": ["Default", "ContosoCore"],
+			"4001": ["Default", "ContosoCore"],
+			"4002": ["Default", "ContosoCore", "ContosoPlugins"],
+			"4003": ["Default"],
+			"4004": ["Default", "ContosoPlugins"],
+			"4005": ["Default", "ContosoPlugins"],
+			"4006": ["Default"],
+			"4007": ["Default"],
+			"4008": ["Default", "ContosoPlugins"],
+			"4009": ["Default"],
+			"4010": ["Default"],
+			"4011": ["Default", "FabrikamIntegration"],
+			"4012": ["Default", "FabrikamIntegration"],
+			"4013": ["Default", "FabrikamIntegration"],
+		});
+		const managed = await overRoutes.getStepSolutions({ id: MANAGED_STEP });
+		expect(managed.map((solution) => [solution.uniqueName, solution.isManaged, solution.isDefault])).toEqual([
+			["Default", false, true],
+			["FabrikamIntegration", true, false],
+		]);
+		await expect(sameSolutions(MISSING_STEP)).resolves.toEqual([]);
+	});
+
+	it("adds a step to a solution the same way, with the same request, and the step's solutions follow", async () => {
+		const { stubs, overRoutes, sameSolutions, sameRequests } = pair();
+		const addition = { id: STEP_IN_NONE, solution: "IntegrationSandbox" };
+		await stubs.invoke("pluginRegistration.addStepToSolution", addition);
+		await overRoutes.addStepToSolution(addition);
+		expect(await sameSolutions(STEP_IN_NONE)).toEqual(["Default", "IntegrationSandbox"]);
+		await stubs.invoke("pluginRegistration.addStepToSolution", { id: STEP_IN_ONE, solution: "ContosoCore" });
+		await overRoutes.addStepToSolution({ id: STEP_IN_ONE, solution: "ContosoCore" });
+		expect(await sameSolutions(STEP_IN_ONE)).toEqual(["Default", "ContosoCore"]);
+		expect(await sameSolutions(STEP_IN_TWO)).toEqual(["Default", "ContosoCore", "ContosoPlugins"]);
+		const body = (id: string, solution: string) =>
+			JSON.stringify({ ComponentId: id, ComponentType: 92, SolutionUniqueName: solution, AddRequiredComponents: false });
+		expect(sameRequests()).toEqual([
+			`[harness] POST AddSolutionComponent ${body(STEP_IN_NONE, "IntegrationSandbox")}`,
+			`[harness] POST AddSolutionComponent ${body(STEP_IN_ONE, "ContosoCore")}`,
+		]);
+	});
+
+	it("refuses a step that is not there, a solution that is not there, a managed solution, and the step named by the parameter", async () => {
+		const { stubs, overRoutes, sameSolutions } = pair("?registrationFailAddToSolution=4003");
+		const refused = [
+			[{ id: MISSING_STEP, solution: "ContosoCore" }, "Does Not Exist"],
+			[{ id: STEP_IN_ONE, solution: "ContosoGone" }, "The solution ContosoGone does not exist"],
+			[{ id: STEP_IN_ONE, solution: "FabrikamIntegration" }, "is managed"],
+			[{ id: STEP_IN_NONE, solution: "ContosoCore" }, "cannot be added to the solution Contoso Core"],
+		] as const;
+		for (const [addition, message] of refused) {
+			await expect(stubs.invoke("pluginRegistration.addStepToSolution", addition)).rejects.toThrow(message);
+			await expect(overRoutes.addStepToSolution(addition)).rejects.toThrow(message);
+		}
+		expect(await sameSolutions(STEP_IN_NONE)).toEqual(["Default"]);
+		expect(await sameSolutions(STEP_IN_ONE)).toEqual(["Default", "ContosoCore"]);
+		await stubs.invoke("pluginRegistration.addStepToSolution", { id: STEP_IN_ONE, solution: "ContosoPlugins" });
+		await overRoutes.addStepToSolution({ id: STEP_IN_ONE, solution: "ContosoPlugins" });
+		expect(await sameSolutions(STEP_IN_ONE)).toEqual(["Default", "ContosoCore", "ContosoPlugins"]);
+	});
+
+	it("carries the solution header on a create for a chosen solution, and none for the Default Solution or for no solution", async () => {
+		const { stubs, overRoutes, sameRequests } = pair();
+		const image = { stepId: STEP_IN_ONE, type: "PostImage" as const, entityAlias: "After", columns: ["name"], messagePropertyName: "Id" };
+		for (const solution of ["ContosoPlugins", "Default", undefined, null]) {
+			await stubs.invoke("pluginRegistration.createImage", { ...image, solution });
+			await overRoutes.createImage({ ...image, solution });
+		}
+		const post = `[harness] POST sdkmessageprocessingstepimages ${JSON.stringify({
+			"sdkmessageprocessingstepid@odata.bind": `/sdkmessageprocessingsteps(${STEP_IN_ONE})`,
+			imagetype: 1,
+			name: "After",
+			entityalias: "After",
+			messagepropertyname: "Id",
+			attributes: "name",
+		})}`;
+		expect(sameRequests()).toEqual([post, "[harness] MSCRM.SolutionUniqueName ContosoPlugins", post, post, post]);
+	});
+
+	it("refuses a create that names a solution the Environment does not have", async () => {
+		const { stubs, overRoutes } = pair();
+		const image = {
+			stepId: STEP_IN_ONE,
+			type: "PostImage" as const,
+			entityAlias: "After",
+			columns: [],
+			messagePropertyName: "Id",
+			solution: "ContosoGone",
+		};
+		await expect(stubs.invoke("pluginRegistration.createImage", image)).rejects.toThrow("The solution ContosoGone does not exist");
+		await expect(overRoutes.createImage(image)).rejects.toThrow("The solution ContosoGone does not exist");
+		const [stubbed, fetched] = await Promise.all([
+			stubs.invoke("pluginRegistration.getStep", { id: STEP_IN_ONE }),
+			overRoutes.getStep({ id: STEP_IN_ONE }),
+		]);
+		expect(fetched).toEqual(stubbed);
+		expect(fetched?.images).toEqual([]);
+	});
+});

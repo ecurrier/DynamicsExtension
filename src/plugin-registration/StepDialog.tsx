@@ -20,10 +20,11 @@ import { useMemo, useState } from "react";
 import { hasStepDraftProblems, stepBindingChanged, stepDraftProblems, stepSavePlan } from "@/shared/lib/pluginRegistration";
 import { type Registration, type StepDraftChange, type StepSaveWrite } from "@/shared/types";
 
-import { type PluginRegistrationGateway, useStepBinding, useStepLayers } from "./hooks";
+import { type PluginRegistrationGateway, type RegistrationSolutionChoice, useStepBinding, useStepLayers } from "./hooks";
 import { loadedSecureConfiguration, managedStepNotice, STEP_MISSING, type StepModal, stepModalSubtitle, stepModalTitle } from "./lib";
 import { StepForm } from "./StepForm";
 import { StepImages } from "./StepImages";
+import { StepSolutions } from "./StepSolutions";
 import { usePluginRegistration } from "./store";
 
 const useStyles = makeStyles({
@@ -76,11 +77,12 @@ interface StepDialogBodyProps {
 	modal: StepModal;
 	gateway: PluginRegistrationGateway;
 	registration: Registration;
+	solution: RegistrationSolutionChoice;
 	onSave: (writes: readonly StepSaveWrite[]) => void;
 	onDelete: () => void;
 }
 
-const StepDialogBody = ({ modal, gateway, registration, onSave, onDelete }: StepDialogBodyProps) => {
+const StepDialogBody = ({ modal, gateway, registration, solution, onSave, onDelete }: StepDialogBodyProps) => {
 	const styles = useStyles();
 	const connection = usePluginRegistration((state) => state.connection);
 	const changeStepDraft = usePluginRegistration((state) => state.changeStepDraft);
@@ -153,6 +155,9 @@ const StepDialogBody = ({ modal, gateway, registration, onSave, onDelete }: Step
 						disabled={busy !== null || missing}
 						images={<StepImages draft={draft} onChange={change} connection={connection} problems={problems.images} />}
 					/>
+					{missing ? null : (
+						<StepSolutions gateway={gateway} stepId={original.id} chosen={solution.ready ? solution.solution : null} disabled={busy !== null} />
+					)}
 				</div>
 			</DialogContent>
 			<DialogActions position="start">
@@ -177,12 +182,13 @@ const StepDialogBody = ({ modal, gateway, registration, onSave, onDelete }: Step
 interface StepDialogProps {
 	gateway: PluginRegistrationGateway;
 	registration: Registration | undefined;
+	solution: RegistrationSolutionChoice;
 	onSave: (writes: readonly StepSaveWrite[]) => void;
 	onDelete: () => void;
 	onClosed: (stepId: string) => void;
 }
 
-export const StepDialog = ({ gateway, registration, onSave, onDelete, onClosed }: StepDialogProps) => {
+export const StepDialog = ({ gateway, registration, solution, onSave, onDelete, onClosed }: StepDialogProps) => {
 	const styles = useStyles();
 	const modal = usePluginRegistration((state) => state.stepModal);
 	const closeStepModal = usePluginRegistration((state) => state.closeStepModal);
@@ -207,7 +213,15 @@ export const StepDialog = ({ gateway, registration, onSave, onDelete, onClosed }
 			}}>
 			<DialogSurface className={styles.surface}>
 				{shown && registration ? (
-					<StepDialogBody key={shown.visit} modal={shown} gateway={gateway} registration={registration} onSave={onSave} onDelete={onDelete} />
+					<StepDialogBody
+						key={shown.visit}
+						modal={shown}
+						gateway={gateway}
+						registration={registration}
+						solution={solution}
+						onSave={onSave}
+						onDelete={onDelete}
+					/>
 				) : null}
 			</DialogSurface>
 		</Dialog>

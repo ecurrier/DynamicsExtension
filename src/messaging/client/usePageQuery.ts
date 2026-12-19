@@ -55,6 +55,8 @@ const STALE_TIMES: Record<QueryCommandName, number> = {
 	"pluginRegistration.listMessages": Infinity,
 	"pluginRegistration.listMessagesForTable": Infinity,
 	"pluginRegistration.listTablesForMessage": Infinity,
+	"pluginRegistration.listSolutions": 0,
+	"pluginRegistration.getStepSolutions": 0,
 	"transport.listEntities": 0,
 	"transport.listViews": 0,
 	"transport.getEntityMetadata": 0,

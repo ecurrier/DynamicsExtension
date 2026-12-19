@@ -2,6 +2,7 @@ export * from "./captions";
 export * from "./filters";
 export * from "./grouping";
 export * from "./rowFocus";
+export * from "./solutions";
 export * from "./stepForm";
 export * from "./stepImages";
 export * from "./stepModal";

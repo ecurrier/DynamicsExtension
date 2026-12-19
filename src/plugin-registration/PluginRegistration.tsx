@@ -1,4 +1,5 @@
 import { makeStyles, Spinner, tokens } from "@fluentui/react-components";
+import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 
 import { useConnectableEnvironments } from "@/modules/settings";
@@ -9,7 +10,7 @@ import { registrationGroupingItem, useStorageItem, useStorageMutation } from "@/
 import { type PluginRegistrationLaunch, type RegistrationGrouping } from "@/shared/types";
 
 import { type RegistrationActions, RegistrationActionsContext } from "./actions";
-import { usePluginRegistrationGateway, useRegistration, useStepModal, useStepState, useTableNames } from "./hooks";
+import { usePluginRegistrationGateway, useRegistration, useRegistrationSolution, useStepModal, useStepState, useTableNames } from "./hooks";
 import { toGrouping } from "./lib";
 import { PluginRegistrationHeader } from "./PluginRegistrationHeader";
 import { RegistrationBody } from "./RegistrationBody";
@@ -57,6 +58,7 @@ interface PluginRegistrationWorkspaceProps {
 
 const PluginRegistrationWorkspace = ({ hosted }: PluginRegistrationWorkspaceProps) => {
 	const styles = useStyles();
+	const queryClient = useQueryClient();
 	const { environments, byId, isLoading: environmentsLoading } = useConnectableEnvironments();
 	const connection = usePluginRegistration((state) => state.connection);
 	const setConnection = usePluginRegistration((state) => state.setConnection);
@@ -67,9 +69,15 @@ const PluginRegistrationWorkspace = ({ hosted }: PluginRegistrationWorkspaceProp
 	const stepStateRun = usePluginRegistration((state) => state.stepStateRun);
 	const closeStepStateRun = usePluginRegistration((state) => state.closeStepStateRun);
 	const { toggleStep, setGroupStepState, execute, onFinished } = useStepState(gateway);
-	const { openStep, returnFocus, saveStep, deleteStep } = useStepModal(gateway);
+	const solution = useRegistrationSolution(connection);
+	const { openStep, returnFocus, saveStep, deleteStep } = useStepModal(gateway, solution.solution.uniqueName);
 	const actions = useMemo<RegistrationActions>(() => ({ toggleStep, setGroupStepState, openStep }), [toggleStep, setGroupStepState, openStep]);
 	const environmentMissing = connection.kind === "environment" && !environmentsLoading && !byId[connection.environmentId];
+
+	const onReload = () => {
+		void registration.refetch();
+		void queryClient.invalidateQueries({ queryKey: gateway.key("listSolutions") });
+	};
 
 	const onConnectionChange = (target: ConnectionTarget) =>
 		void connect.run(async () => {
@@ -93,10 +101,11 @@ const PluginRegistrationWorkspace = ({ hosted }: PluginRegistrationWorkspaceProp
 					connection={connection}
 					environments={environments}
 					connecting={connect.running}
+					solution={solution}
 					canReload={gateway.ready}
 					reloading={registration.isFetching}
 					onConnectionChange={onConnectionChange}
-					onReload={() => void registration.refetch()}
+					onReload={onReload}
 				/>
 				<FailureBanner />
 			</div>
@@ -114,7 +123,7 @@ const PluginRegistrationWorkspace = ({ hosted }: PluginRegistrationWorkspaceProp
 				onFinished={onFinished}
 				onClose={closeStepStateRun}
 			/>
-			<StepDialog gateway={gateway} registration={registration.data} onSave={saveStep} onDelete={deleteStep} onClosed={returnFocus} />
+			<StepDialog gateway={gateway} registration={registration.data} solution={solution} onSave={saveStep} onDelete={deleteStep} onClosed={returnFocus} />
 		</div>
 	);
 };

@@ -1112,3 +1112,162 @@ describe("pluginRegistrationOperations, the Images of a step", () => {
 		await expect(pluginRegistrationOperations(refusing.http).deleteImage({ id: IMAGE_POST })).rejects.toThrow("403 Forbidden");
 	});
 });
+
+describe("pluginRegistrationOperations, the solution for new registrations", () => {
+	const SOLUTION_HEADER = "MSCRM.SolutionUniqueName";
+	const SOLUTIONS_PATH =
+		"solutions?$select=uniquename,friendlyname,ismanaged,isvisible&$filter=(ismanaged eq false and isvisible eq true) or uniquename eq 'Default'&$expand=publisherid($select=customizationprefix)";
+	const solution = (uniquename: string, friendlyname: string | null, prefix: string | null, overrides: Record<string, unknown> = {}) => ({
+		uniquename,
+		friendlyname,
+		ismanaged: false,
+		isvisible: true,
+		publisherid: prefix === null ? null : { customizationprefix: prefix },
+		...overrides,
+	});
+	const image = {
+		stepId: STEP_UPDATE,
+		type: "PreImage" as const,
+		entityAlias: "Before",
+		columns: ["name"],
+		messagePropertyName: "Target",
+	};
+
+	it("lists the unmanaged, visible solutions with one request, the Default Solution first and the others by friendly name", async () => {
+		const { http, calls } = createFakeHttp({
+			"solutions?": {
+				value: [
+					solution("ContosoPlugins", "Contoso Plug-ins", "contoso"),
+					solution("Default", "Default Solution", "new"),
+					solution("ContosoCore", "Contoso Core", "contoso"),
+					solution("contoso_untitled", null, " cfs "),
+				],
+			},
+		});
+		await expect(pluginRegistrationOperations(http).listSolutions()).resolves.toEqual([
+			{ uniqueName: "Default", friendlyName: "Default Solution", publisherPrefix: "new", isDefault: true },
+			{ uniqueName: "ContosoCore", friendlyName: "Contoso Core", publisherPrefix: "contoso", isDefault: false },
+			{ uniqueName: "ContosoPlugins", friendlyName: "Contoso Plug-ins", publisherPrefix: "contoso", isDefault: false },
+			{ uniqueName: "contoso_untitled", friendlyName: "contoso_untitled", publisherPrefix: "cfs", isDefault: false },
+		]);
+		expect(calls).toEqual([{ method: "GET", path: SOLUTIONS_PATH, body: undefined, headers: undefined }]);
+	});
+
+	it("leaves out a managed or hidden solution the platform returns anyway, and a row with no unique name", async () => {
+		const { http } = createFakeHttp({
+			"solutions?": {
+				value: [
+					solution("FabrikamIntegration", "Fabrikam Integration", "fabrikam", { ismanaged: true }),
+					solution("Active", "Active Solution", "new", { isvisible: false }),
+					solution("", "Nameless", "new"),
+					solution("default", "Default Solution", null, { isvisible: false }),
+				],
+			},
+		});
+		await expect(pluginRegistrationOperations(http).listSolutions()).resolves.toEqual([
+			{ uniqueName: "default", friendlyName: "Default Solution", publisherPrefix: null, isDefault: true },
+		]);
+	});
+
+	it("offers the Default Solution when the platform returns none, and reads every page", async () => {
+		const { http, calls } = createFakeHttp({
+			"solutions?": (_method: string, path: string) =>
+				path.includes("skiptoken")
+					? { value: [solution("ContosoCore", "Contoso Core", "contoso")] }
+					: { value: [solution("ContosoPlugins", "Contoso Plug-ins", "contoso")], "@odata.nextLink": `${API_URL}solutions?$skiptoken=2` },
+		});
+		const solutions = await pluginRegistrationOperations(http).listSolutions();
+		expect(solutions.map((entry) => [entry.uniqueName, entry.publisherPrefix, entry.isDefault])).toEqual([
+			["Default", null, true],
+			["ContosoCore", "contoso", false],
+			["ContosoPlugins", "contoso", false],
+		]);
+		expect(calls).toHaveLength(2);
+	});
+
+	it("reads the solutions that hold a step from its solution components of type 92", async () => {
+		const { http, calls } = createFakeHttp({
+			"solutioncomponents?": {
+				value: [
+					{ solutionid: solution("FabrikamIntegration", "Fabrikam Integration", null, { ismanaged: true }) },
+					{ solutionid: solution("Active", "Active Solution", null, { isvisible: false }) },
+					{ solutionid: solution("ContosoCore", "Contoso Core", null) },
+					{ solutionid: solution("Default", "Default Solution", null) },
+					{ solutionid: solution("ContosoCore", "Contoso Core", null) },
+					{ solutionid: null },
+				],
+			},
+		});
+		await expect(pluginRegistrationOperations(http).getStepSolutions({ id: STEP_UPDATE.toUpperCase() })).resolves.toEqual([
+			{ uniqueName: "Default", friendlyName: "Default Solution", isManaged: false, isDefault: true },
+			{ uniqueName: "ContosoCore", friendlyName: "Contoso Core", isManaged: false, isDefault: false },
+			{ uniqueName: "FabrikamIntegration", friendlyName: "Fabrikam Integration", isManaged: true, isDefault: false },
+		]);
+		expect(calls.map((call) => call.path)).toEqual([
+			`solutioncomponents?$select=solutioncomponentid&$filter=objectid eq ${STEP_UPDATE} and componenttype eq 92&$expand=solutionid($select=uniquename,friendlyname,ismanaged,isvisible)`,
+		]);
+	});
+
+	it("answers with no solution for a step the platform lists no component for, and rejects a bad id before the request", async () => {
+		const { http, calls } = createFakeHttp({ "solutioncomponents?": { value: [] } });
+		const operations = pluginRegistrationOperations(http);
+		await expect(operations.getStepSolutions({ id: STEP_UPDATE })).resolves.toEqual([]);
+		await expect(operations.getStepSolutions({ id: "nope" })).rejects.toMatchObject({ code: "InvalidArgument" });
+		expect(calls).toHaveLength(1);
+	});
+
+	it("adds a step to a solution with AddSolutionComponent, component type 92, and no required components", async () => {
+		const { http, calls } = createFakeHttp();
+		await pluginRegistrationOperations(http).addStepToSolution({ id: STEP_UPDATE.toUpperCase(), solution: " ContosoCore " });
+		expect(calls).toEqual([
+			{
+				method: "POST",
+				path: "AddSolutionComponent",
+				body: { ComponentId: STEP_UPDATE, ComponentType: 92, SolutionUniqueName: "ContosoCore", AddRequiredComponents: false },
+				headers: undefined,
+			},
+		]);
+	});
+
+	it("refuses the Default Solution, an empty solution and a bad step before any request, and fails with the platform's message", async () => {
+		const { http, calls } = createFakeHttp();
+		const operations = pluginRegistrationOperations(http);
+		await expect(operations.addStepToSolution({ id: STEP_UPDATE, solution: "Default" })).rejects.toMatchObject({ code: "InvalidArgument" });
+		await expect(operations.addStepToSolution({ id: STEP_UPDATE, solution: "  " })).rejects.toMatchObject({ code: "InvalidArgument" });
+		await expect(operations.addStepToSolution({ id: "nope", solution: "ContosoCore" })).rejects.toMatchObject({ code: "InvalidArgument" });
+		expect(calls).toEqual([]);
+		const refusing = createFakeHttp({
+			"POST AddSolutionComponent": () => {
+				throw new DataverseHttpError(400, "Bad Request", JSON.stringify({ error: { message: "Solution ContosoGone does not exist." } }));
+			},
+		});
+		await expect(pluginRegistrationOperations(refusing.http).addStepToSolution({ id: STEP_UPDATE, solution: "ContosoGone" })).rejects.toThrow(
+			"Solution ContosoGone does not exist."
+		);
+	});
+
+	it("creates an Image in the chosen solution with the solution header", async () => {
+		const { http, calls } = createFakeHttp({ "POST sdkmessageprocessingstepimages": { sdkmessageprocessingstepimageid: IMAGE_PRE } });
+		await pluginRegistrationOperations(http).createImage({ ...image, solution: " ContosoCore " });
+		expect(calls.map((call) => call.headers)).toEqual([{ Prefer: "return=representation", [SOLUTION_HEADER]: "ContosoCore" }]);
+		expect(calls[0]?.body).not.toHaveProperty("solution");
+	});
+
+	it.each([
+		["the Default Solution", { solution: "Default" }],
+		["the Default Solution in another casing", { solution: "default" }],
+		["no solution", {}],
+		["a null solution", { solution: null }],
+		["an empty solution", { solution: " " }],
+	])("sends no solution header on a create for %s", async (_label, target) => {
+		const { http, calls } = createFakeHttp({ "POST sdkmessageprocessingstepimages": { sdkmessageprocessingstepimageid: IMAGE_PRE } });
+		await pluginRegistrationOperations(http).createImage({ ...image, ...target });
+		expect(calls.map((call) => call.headers)).toEqual([{ Prefer: "return=representation" }]);
+	});
+
+	it("sends no solution header for a secure configuration, which the platform keeps out of solutions", async () => {
+		const { http, calls } = createFakeHttp({ "POST sdkmessageprocessingstepsecureconfigs": { sdkmessageprocessingstepsecureconfigid: SECURE } });
+		await pluginRegistrationOperations(http).createSecureConfiguration({ stepId: STEP_UPDATE, value: "secret" });
+		expect(calls.map((call) => call.headers)).toEqual([{ Prefer: "return=representation" }, undefined]);
+	});
+});

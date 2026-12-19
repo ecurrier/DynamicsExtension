@@ -23,7 +23,7 @@ import { usePluginRegistrationStoreApi } from "../store";
 
 const THIS_ENVIRONMENT = "this environment";
 
-export const useStepModal = (gateway: PluginRegistrationGateway) => {
+export const useStepModal = (gateway: PluginRegistrationGateway, solution: string) => {
 	const queryClient = useQueryClient();
 	const confirm = useConfirm();
 	const toast = useAppToast();
@@ -83,6 +83,7 @@ export const useStepModal = (gateway: PluginRegistrationGateway) => {
 							entityAlias: write.entityAlias,
 							columns: write.columns,
 							messagePropertyName: write.messagePropertyName,
+							solution,
 						})
 						.then(({ id }) => createdImages.set(write.imageId, id));
 				case "updateImage":
@@ -97,7 +98,7 @@ export const useStepModal = (gateway: PluginRegistrationGateway) => {
 					return gateway.ops.deleteSecureConfiguration({ stepId: write.stepId, id: write.id });
 			}
 		},
-		[gateway]
+		[gateway, solution]
 	);
 
 	const saveStep = useCallback(

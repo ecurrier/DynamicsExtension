@@ -23,4 +23,7 @@ export const pluginRegistrationHandlers = defineHandlers({
 	"pluginRegistration.listMessages": () => runOperation(() => operations().listMessages()),
 	"pluginRegistration.listMessagesForTable": (request) => runOperation(() => operations().listMessagesForTable(request)),
 	"pluginRegistration.listTablesForMessage": (request) => runOperation(() => operations().listTablesForMessage(request)),
+	"pluginRegistration.listSolutions": () => runOperation(() => operations().listSolutions()),
+	"pluginRegistration.getStepSolutions": (request) => runOperation(() => operations().getStepSolutions(request)),
+	"pluginRegistration.addStepToSolution": (request) => runOperation(() => operations().addStepToSolution(request)),
 });

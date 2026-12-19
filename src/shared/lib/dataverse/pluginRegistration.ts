@@ -12,6 +12,7 @@ import {
 	type RegistrationLayersRequest,
 	type RegistrationPackage,
 	type RegistrationPluginType,
+	type RegistrationSolution,
 	type RegistrationStep,
 	type RegistrationStepDetails,
 	type SecureConfigurationCreate,
@@ -21,6 +22,8 @@ import {
 	type StepChanges,
 	type StepMessage,
 	type StepSecureConfiguration,
+	type StepSolution,
+	type StepSolutionAddition,
 	type StepStateChange,
 	type StepStateFailure,
 	type StepStateResult,
@@ -30,12 +33,13 @@ import {
 
 import { DataverseOperationError, isAccessDeniedError, isNotFoundError } from "./errors";
 import { requireGuid, requireLogicalName } from "./guards";
-import { type DataverseHttp } from "./http";
+import { type DataverseHttp, withSolution } from "./http";
 import { getAllPages } from "./paging";
 import { solutionLayerOperations } from "./solutionLayers";
 import { chunk } from "../chunk";
 import { describeError } from "../errors";
 import { normalizeGuid } from "../guid";
+import { DEFAULT_SOLUTION_UNIQUE_NAME, isDefaultSolution } from "../solutions";
 
 const FORMATTED_VALUE = "@OData.Community.Display.V1.FormattedValue";
 const FORMATTED_VALUES = { Prefer: 'odata.include-annotations="OData.Community.Display.V1.FormattedValue"' };
@@ -100,6 +104,14 @@ const CUSTOM_APIS_PATH = "customapis?$select=uniquename,allowedcustomprocessings
 const CUSTOM_API_STEPS_NOT_ALLOWED = 0;
 const FILTERS_OF_TABLE_SELECT = "sdkmessagefilterid,secondaryobjecttypecode,_sdkmessageid_value";
 const FILTERS_OF_MESSAGE_SELECT = "sdkmessagefilterid,primaryobjecttypecode,secondaryobjecttypecode";
+
+const SOLUTION_SELECT = "uniquename,friendlyname,ismanaged,isvisible";
+const SOLUTIONS_PATH = `solutions?$select=${SOLUTION_SELECT}&$filter=(ismanaged eq false and isvisible eq true) or uniquename eq '${DEFAULT_SOLUTION_UNIQUE_NAME}'&$expand=publisherid($select=customizationprefix)`;
+const STEP_COMPONENT_TYPE = 92;
+const DEFAULT_SOLUTION_FRIENDLY_NAME = "Default Solution";
+
+const solutionsOfStepPath = (stepId: string): string =>
+	`solutioncomponents?$select=solutioncomponentid&$filter=objectid eq ${stepId} and componenttype eq ${STEP_COMPONENT_TYPE}&$expand=solutionid($select=${SOLUTION_SELECT})`;
 
 const filtersOfTablePath = (table: string): string =>
 	`sdkmessagefilters?$select=${FILTERS_OF_TABLE_SELECT}&$filter=primaryobjecttypecode eq '${table}' and ${ELIGIBLE_FILTER}&$expand=sdkmessageid($select=name,isprivate)`;
@@ -191,6 +203,18 @@ interface MessageFilterRecord {
 	secondaryobjecttypecode?: string | null;
 	_sdkmessageid_value?: string | null;
 	sdkmessageid?: { name?: string | null; isprivate?: boolean | null } | null;
+}
+
+interface SolutionRecord {
+	uniquename?: string | null;
+	friendlyname?: string | null;
+	ismanaged?: boolean | null;
+	isvisible?: boolean | null;
+	publisherid?: { customizationprefix?: string | null } | null;
+}
+
+interface SolutionComponentRecord {
+	solutionid?: SolutionRecord | null;
 }
 
 interface RegistrationRecords {
@@ -521,6 +545,66 @@ const toMessageTables = (records: MessageFilterRecord[]): MessageTables => {
 	};
 };
 
+const defaultFirst = (solution: { isDefault: boolean }): number => (solution.isDefault ? 0 : 1);
+
+const bySolutionName = <T extends { friendlyName: string; uniqueName: string; isDefault: boolean }>(left: T, right: T): number =>
+	defaultFirst(left) - defaultFirst(right) ||
+	left.friendlyName.localeCompare(right.friendlyName, undefined, { sensitivity: "base" }) ||
+	left.uniqueName.localeCompare(right.uniqueName);
+
+const solutionNamesOf = (record: SolutionRecord): { uniqueName: string; friendlyName: string; isDefault: boolean } | null => {
+	const uniqueName = record.uniquename?.trim() ?? "";
+	if (uniqueName === "") {
+		return null;
+	}
+	return { uniqueName, friendlyName: record.friendlyname?.trim() || uniqueName, isDefault: isDefaultSolution(uniqueName) };
+};
+
+const toRegistrationSolutions = (records: SolutionRecord[]): RegistrationSolution[] => {
+	const solutions = new Map<string, RegistrationSolution>();
+	for (const record of records) {
+		const names = solutionNamesOf(record);
+		if (names && (names.isDefault || (record.ismanaged !== true && record.isvisible !== false))) {
+			solutions.set(names.uniqueName.toLowerCase(), { ...names, publisherPrefix: record.publisherid?.customizationprefix?.trim() || null });
+		}
+	}
+	const defaultKey = DEFAULT_SOLUTION_UNIQUE_NAME.toLowerCase();
+	if (!solutions.has(defaultKey)) {
+		solutions.set(defaultKey, {
+			uniqueName: DEFAULT_SOLUTION_UNIQUE_NAME,
+			friendlyName: DEFAULT_SOLUTION_FRIENDLY_NAME,
+			publisherPrefix: null,
+			isDefault: true,
+		});
+	}
+	return [...solutions.values()].sort(bySolutionName);
+};
+
+const toStepSolutions = (records: SolutionComponentRecord[]): StepSolution[] => {
+	const solutions = new Map<string, StepSolution>();
+	for (const { solutionid: record } of records) {
+		const names = record ? solutionNamesOf(record) : null;
+		if (record && names && (names.isDefault || record.isvisible !== false)) {
+			solutions.set(names.uniqueName.toLowerCase(), { ...names, isManaged: record.ismanaged === true });
+		}
+	}
+	return [...solutions.values()].sort(bySolutionName);
+};
+
+const requireSolution = (solution: string): string => {
+	const uniqueName = solution.trim();
+	if (uniqueName === "") {
+		throw new DataverseOperationError("InvalidArgument", "Solution is empty");
+	}
+	if (isDefaultSolution(uniqueName)) {
+		throw new DataverseOperationError("InvalidArgument", "Every component is in the Default Solution already");
+	}
+	return uniqueName;
+};
+
+const solutionHeaders = (solution: string | null | undefined, headers?: Record<string, string>): Record<string, string> | undefined =>
+	withSolution(headers, solution && !isDefaultSolution(solution) ? solution : null);
+
 export interface PluginRegistrationOperations {
 	getRegistration: () => Promise<Registration>;
 	getStep: (request: { id: string }) => Promise<RegistrationStepDetails | null>;
@@ -537,6 +621,9 @@ export interface PluginRegistrationOperations {
 	listMessages: () => Promise<StepMessage[]>;
 	listMessagesForTable: (request: { table: string }) => Promise<TableMessage[]>;
 	listTablesForMessage: (request: { messageId: string }) => Promise<MessageTables>;
+	listSolutions: () => Promise<RegistrationSolution[]>;
+	getStepSolutions: (request: { id: string }) => Promise<StepSolution[]>;
+	addStepToSolution: (request: StepSolutionAddition) => Promise<void>;
 }
 
 export const pluginRegistrationOperations = (http: DataverseHttp): PluginRegistrationOperations => ({
@@ -636,7 +723,12 @@ export const pluginRegistrationOperations = (http: DataverseHttp): PluginRegistr
 		await http.delete(`${SECURE_CONFIGURATIONS}(${secureConfigurationId})`);
 	},
 	createImage: async (request) => {
-		const created = await http.request<ImageRecord | undefined>("POST", IMAGES, toNewImagePayload(request), RETURN_REPRESENTATION);
+		const created = await http.request<ImageRecord | undefined>(
+			"POST",
+			IMAGES,
+			toNewImagePayload(request),
+			solutionHeaders(request.solution, RETURN_REPRESENTATION)
+		);
 		const id = guidOrNull(created?.sdkmessageprocessingstepimageid);
 		if (!id) {
 			throw new Error("The platform did not return the new Image");
@@ -664,5 +756,15 @@ export const pluginRegistrationOperations = (http: DataverseHttp): PluginRegistr
 	listTablesForMessage: async ({ messageId }) => {
 		const filters = await getAllPages<MessageFilterRecord>(http, filtersOfMessagePath(requireGuid(messageId, "Message")));
 		return toMessageTables(filters.rows);
+	},
+	listSolutions: async () => toRegistrationSolutions((await getAllPages<SolutionRecord>(http, SOLUTIONS_PATH)).rows),
+	getStepSolutions: async ({ id }) => toStepSolutions((await getAllPages<SolutionComponentRecord>(http, solutionsOfStepPath(requireGuid(id, "Step")))).rows),
+	addStepToSolution: async ({ id, solution }) => {
+		await http.post("AddSolutionComponent", {
+			ComponentId: requireGuid(id, "Step"),
+			ComponentType: STEP_COMPONENT_TYPE,
+			SolutionUniqueName: requireSolution(solution),
+			AddRequiredComponents: false,
+		});
 	},
 });
