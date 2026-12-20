@@ -274,6 +274,12 @@
 		if (method === "POST" && path.startsWith("environmentvariablevalues")) {
 			return jsonResponse({ environmentvariablevalueid: guid(870) }, 201);
 		}
+		if (path.startsWith("pluginpackages?") && method === "POST") {
+			const body = JSON.parse(init?.body ?? "{}");
+			logPackageCreate(path, body);
+			const created = createSeededPackage(body, solutionHeaderOf(init));
+			return created.refusal ? refusalResponse(created.refusal) : jsonResponse({ pluginpackageid: created.package.id }, 201);
+		}
 		if (path.startsWith("pluginpackages?")) {
 			return jsonResponse({ value: pluginPackages.map(toPackageRecord) });
 		}
@@ -1362,6 +1368,49 @@
 		createdSteps += 1;
 		pluginSteps.push(step);
 		return { step };
+	};
+	const PACKAGE_CREATE_REFUSAL =
+		new URLSearchParams(location.search).get("registrationFailRegister") === "1"
+			? { status: 400, message: "The package holds an assembly that this environment does not accept. (harness)" }
+			: null;
+	const logPackageCreate = (path, body) => logWrite("POST", path, { ...body, content: `${String(body.content ?? "").length} characters` });
+	let createdPackages = 0;
+	const createSeededPackage = (body, solution = null) => {
+		const refusedSolution = createInSolution(solution);
+		if (refusedSolution) {
+			return { refusal: refusedSolution };
+		}
+		if (PACKAGE_CREATE_REFUSAL) {
+			return { refusal: PACKAGE_CREATE_REFUSAL };
+		}
+		for (const column of ["name", "uniquename", "version", "content"]) {
+			if (!body[column]) {
+				return { refusal: { status: 400, message: `Required column ${column} is missing. (harness)` } };
+			}
+		}
+		if (pluginPackages.some((pkg) => pkg.uniqueName.toLowerCase() === body.uniquename.toLowerCase())) {
+			return { refusal: { status: 412, message: `A package with the unique name ${body.uniquename} exists already. (harness)` } };
+		}
+		createdPackages += 1;
+		const registeredOn = new Date().toISOString();
+		const assemblyName = body.name.slice(body.name.indexOf("_") + 1);
+		const created = {
+			id: guid(4310 + createdPackages),
+			name: body.name,
+			uniqueName: body.uniquename,
+			version: body.version,
+			modifiedOn: registeredOn,
+			modifiedBy: "Harness User",
+			isManaged: false,
+			layers: layersOf(false, true),
+		};
+		const assemblyId = guid(4110 + createdPackages);
+		pluginPackages.push(created);
+		pluginAssemblies.push({ id: assemblyId, name: assemblyName, version: "1.0.0.0", packageId: created.id, isManaged: false, modifiedOn: registeredOn });
+		["InvoicePostCreate", "InvoicePreValidate"].forEach((name, index) =>
+			pluginTypes.push({ id: guid(4219 + 2 * createdPackages + index), name: `${assemblyName}.${name}`, assemblyId, isWorkflowActivity: false })
+		);
+		return { package: created };
 	};
 	let createdImages = 0;
 	const imageNotFound = (id) => ({ status: 404, message: `sdkmessageprocessingstepimage With Id = ${id} Does Not Exist` });
@@ -4127,6 +4176,13 @@
 			}
 			const refusal = secureConfigurationId ? deleteSecureConfigurationRow(secureConfigurationId) : null;
 			return { secureConfigurationFailure: refusal ? refusal.message : null };
+		},
+		"pluginRegistration.registerPackage": (args) => {
+			const body = { name: args.name, uniquename: args.name, version: args.version, content: args.content };
+			logPackageCreate("pluginpackages?$select=pluginpackageid", body);
+			const created = createSeededPackage(body, solutionHeaderFor(args.solution));
+			orThrow(created.refusal);
+			return { id: created.package.id };
 		},
 		"pluginRegistration.updatePackage": (args) => updateSeededBuild("package", args),
 		"pluginRegistration.updateAssembly": (args) => updateSeededBuild("assembly", args),

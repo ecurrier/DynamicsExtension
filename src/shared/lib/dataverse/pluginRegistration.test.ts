@@ -1475,3 +1475,48 @@ describe("pluginRegistrationOperations, updating and unregistering", () => {
 		);
 	});
 });
+
+describe("pluginRegistrationOperations.registerPackage", () => {
+	const SOLUTION_HEADER = "MSCRM.SolutionUniqueName";
+	const created = { "POST pluginpackages": { pluginpackageid: PACKAGE.toUpperCase() } };
+	const request = { name: "contoso_Contoso.Billing", version: "1.0.0", content: "UEsDBA==" };
+
+	it("creates the Package with one POST in the chosen solution, and asks for the id alone", async () => {
+		const { http, calls } = createFakeHttp(created);
+		await expect(pluginRegistrationOperations(http).registerPackage({ ...request, solution: " ContosoCore " })).resolves.toEqual({ id: PACKAGE });
+		expect(calls).toEqual([
+			{
+				method: "POST",
+				path: "pluginpackages?$select=pluginpackageid",
+				body: { name: "contoso_Contoso.Billing", uniquename: "contoso_Contoso.Billing", version: "1.0.0", content: "UEsDBA==" },
+				headers: { Prefer: "return=representation", [SOLUTION_HEADER]: "ContosoCore" },
+			},
+		]);
+	});
+
+	it("sends no solution header for the Default Solution", async () => {
+		const { http, calls } = createFakeHttp(created);
+		await pluginRegistrationOperations(http).registerPackage({ ...request, solution: "Default" });
+		await pluginRegistrationOperations(http).registerPackage(request);
+		expect(calls.map((call) => call.headers)).toEqual([{ Prefer: "return=representation" }, { Prefer: "return=representation" }]);
+	});
+
+	it("rejects an empty name, version or content before any request", async () => {
+		const { http, calls } = createFakeHttp(created);
+		const operations = pluginRegistrationOperations(http);
+		for (const empty of [{ name: " " }, { version: "" }, { content: "" }]) {
+			await expect(operations.registerPackage({ ...request, ...empty })).rejects.toMatchObject({ code: "InvalidArgument" });
+		}
+		expect(calls).toEqual([]);
+	});
+
+	it("fails with the platform's message, and when the platform does not return the new Package", async () => {
+		const refusing = createFakeHttp({
+			"POST pluginpackages": () => {
+				throw new DataverseHttpError(400, "Bad Request", JSON.stringify({ error: { message: "The package holds no plug-ins." } }));
+			},
+		});
+		await expect(pluginRegistrationOperations(refusing.http).registerPackage(request)).rejects.toThrow("The package holds no plug-ins.");
+		await expect(pluginRegistrationOperations(createFakeHttp().http).registerPackage(request)).rejects.toThrow("did not return the new Package");
+	});
+});

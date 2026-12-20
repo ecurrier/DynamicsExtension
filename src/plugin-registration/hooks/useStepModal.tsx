@@ -15,7 +15,7 @@ import {
 import { type Registration, type StepRegisterPlan, type StepSaveWrite, type StepSeed } from "@/shared/types";
 
 import { type PluginRegistrationGateway } from "./usePluginRegistrationGateway";
-import { useRevealStep } from "./useRevealStep";
+import { useRevealStep } from "./useReveal";
 import {
 	DELETED_TOAST,
 	deleteFailure,

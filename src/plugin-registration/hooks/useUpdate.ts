@@ -2,14 +2,19 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useMemo, useRef } from "react";
 
 import { useAppToast } from "@/shared/components";
-import { describeError, encodeBase64, type PickedFile, setFileHandle } from "@/shared/lib";
+import { describeError, encodeBase64, type PickedFile } from "@/shared/lib";
 import { REGISTRATION_COMPONENT_NAMES, type Registration } from "@/shared/types";
 
 import { type PluginRegistrationGateway } from "./usePluginRegistrationGateway";
 import { useRegistrationOrigin } from "./useRegistrationOrigin";
-import { handleKeyOf, refreshRememberedFile } from "./useRememberedFile";
-import { describeUpdate, focusStepRow, refreshedTarget, unreadableFile, updateRejected, type UpdateTarget, updateToast } from "../lib";
+import { handleKeyOf, rememberFile } from "./useRememberedFile";
+import { describeUpdate, refreshedTarget, returnFocusTo, unreadableFile, updateRejected, type UpdateTarget, updateToast } from "../lib";
 import { usePluginRegistrationStoreApi } from "../store";
+
+export interface UpdateHandover {
+	file: PickedFile;
+	opener: Element | null;
+}
 
 export const useUpdate = (gateway: PluginRegistrationGateway) => {
 	const queryClient = useQueryClient();
@@ -19,9 +24,9 @@ export const useUpdate = (gateway: PluginRegistrationGateway) => {
 	const opener = useRef<Element | null>(null);
 
 	const openUpdate = useCallback(
-		(target: UpdateTarget) => {
-			opener.current = document.activeElement;
-			store.getState().openUpdateModal(target);
+		(target: UpdateTarget, handover?: UpdateHandover) => {
+			opener.current = handover ? handover.opener : document.activeElement;
+			store.getState().openUpdateModal(target, handover?.file);
 		},
 		[store]
 	);
@@ -68,11 +73,7 @@ export const useUpdate = (gateway: PluginRegistrationGateway) => {
 				return;
 			}
 			patchUpdateModal(visit, { busy: "reading" });
-			const handleKey = handleKeyOf(origin, target);
-			if (handle && handleKey !== null) {
-				await setFileHandle(handleKey, handle);
-			}
-			void refreshRememberedFile(queryClient, handleKey);
+			await rememberFile({ queryClient, handleKey: handleKeyOf(origin, target), handle });
 			const refreshed = await readAgain(target);
 			toast.success(updateToast(target), describeUpdate(target, refreshed));
 			closeUpdateModal(visit);
@@ -81,7 +82,7 @@ export const useUpdate = (gateway: PluginRegistrationGateway) => {
 	);
 
 	const returnFromUpdate = useCallback(() => {
-		focusStepRow(null, opener.current);
+		returnFocusTo(opener.current);
 		opener.current = null;
 	}, []);
 

@@ -291,6 +291,16 @@ describe("the Plug-in Registration store, showing the groups above a step", () =
 		expect([...store.getState().closedWhileNarrowed]).toEqual([]);
 		expect([...store.getState().expanded]).toEqual(["package:p1", "pluginType:t1"]);
 	});
+
+	it("changes the grouping only for a group, which has its row in one grouping alone", () => {
+		const store = create();
+		store.getState().setGrouping("table");
+		store.getState().showGroups({ groupKeys: ["table:account"], widen: false });
+		expect(store.getState().grouping).toBe("table");
+		store.getState().showGroups({ groupKeys: ["package:p1"], widen: false, grouping: "assembly", groupKey: "package:p1" });
+		expect(store.getState().grouping).toBe("assembly");
+		expect([...store.getState().expanded]).toEqual(["table:account", "package:p1"]);
+	});
 });
 
 describe("the Plug-in Registration store, the register modal", () => {
@@ -383,7 +393,7 @@ describe("the Update modal and the unregister run in the store", () => {
 		const visit = store.getState().openUpdateModal(target);
 		store.getState().patchUpdateModal(earlier, { busy: "uploading" });
 		store.getState().closeUpdateModal(earlier);
-		expect(store.getState().updateModal).toEqual({ visit, target, busy: null, failure: null });
+		expect(store.getState().updateModal).toEqual({ visit, target, file: null, busy: null, failure: null });
 		store.getState().patchUpdateModal(visit, { busy: "encoding" });
 		expect(store.getState().updateModal?.busy).toBe("encoding");
 		store.getState().closeUpdateModal(visit);
@@ -400,5 +410,38 @@ describe("the Update modal and the unregister run in the store", () => {
 		store.getState().openUpdateModal(target);
 		store.getState().setConnection(ENVIRONMENT);
 		expect(store.getState()).toMatchObject({ updateModal: null, unregisterRun: null });
+	});
+});
+
+describe("the Register Package modal in the store", () => {
+	const target = { kind: "package" as const, id: "p1", name: "Contoso.Plugins", uniqueName: "", version: "1.4.0", isManaged: false, modifiedOn: null };
+
+	it("holds what the registration is doing, and ignores a visit that is over", () => {
+		const store = create();
+		const earlier = store.getState().openRegisterPackageModal();
+		const visit = store.getState().openRegisterPackageModal();
+		store.getState().patchRegisterPackageModal(earlier, { busy: "uploading" });
+		store.getState().closeRegisterPackageModal(earlier);
+		expect(store.getState().registerPackageModal).toEqual({ visit, busy: null, failure: null });
+		store.getState().patchRegisterPackageModal(visit, { busy: "uploading" });
+		expect(store.getState().registerPackageModal?.busy).toBe("uploading");
+		store.getState().closeRegisterPackageModal(visit);
+		expect(store.getState().registerPackageModal).toBeNull();
+	});
+
+	it("gives way to the Update modal, which takes the file along", () => {
+		const store = create();
+		const file = { file: new File(["PK"], "Contoso.Plugins.1.5.0.nupkg"), handle: null };
+		store.getState().openRegisterPackageModal();
+		const visit = store.getState().openUpdateModal(target, file);
+		expect(store.getState()).toMatchObject({ registerPackageModal: null, updateModal: { visit, target } });
+		expect(store.getState().updateModal?.file).toBe(file);
+	});
+
+	it("closes on another Connection", () => {
+		const store = create();
+		store.getState().openRegisterPackageModal();
+		store.getState().setConnection(ENVIRONMENT);
+		expect(store.getState().registerPackageModal).toBeNull();
 	});
 });

@@ -32,17 +32,27 @@ export const focusStepRow = (stepId: string | null, opener: Element | null): voi
 	target?.focus();
 };
 
+const groupRow = (groupKey: string): HTMLElement | null => document.querySelector<HTMLElement>(`[${GROUP_ROW_ATTRIBUTE}="${CSS.escape(groupKey)}"]`);
+
 export const focusGroupRow = (groupKey: string): void => {
 	if (!canTakeFocus(document.activeElement)) {
-		focusStepRow(null, document.querySelector(`[${GROUP_ROW_ATTRIBUTE}="${CSS.escape(groupKey)}"]`));
+		focusStepRow(null, groupRow(groupKey));
 	}
 };
 
-export const whenStepRowShown = (stepId: string, onShown: (row: HTMLElement) => void): (() => void) => {
+export const returnFocusTo = (opener: Element | null): void => {
+	if (opener instanceof HTMLElement && opener.isConnected && opener !== document.body) {
+		opener.focus();
+		return;
+	}
+	focusStepRow(null, null);
+};
+
+const whenRowShown = (findRow: () => HTMLElement | null, onShown: (row: HTMLElement) => void): (() => void) => {
 	let frame = 0;
 	let left = REVEAL_FRAMES;
 	const look = () => {
-		const row = stepRow(stepId);
+		const row = findRow();
 		if (row) {
 			onShown(row);
 			return;
@@ -56,7 +66,11 @@ export const whenStepRowShown = (stepId: string, onShown: (row: HTMLElement) => 
 	return () => cancelAnimationFrame(frame);
 };
 
-export const showStepRow = (row: HTMLElement): void => {
+export const whenStepRowShown = (stepId: string, onShown: (row: HTMLElement) => void): (() => void) => whenRowShown(() => stepRow(stepId), onShown);
+
+export const whenGroupRowShown = (groupKey: string, onShown: (row: HTMLElement) => void): (() => void) => whenRowShown(() => groupRow(groupKey), onShown);
+
+export const showRow = (row: HTMLElement): void => {
 	const layout = row.querySelector<HTMLElement>(`.${treeItemLayoutClassNames.root}`) ?? row;
 	row.focus({ preventScroll: true });
 	layout.scrollIntoView({ block: "center" });

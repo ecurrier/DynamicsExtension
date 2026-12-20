@@ -1110,3 +1110,72 @@ describe("the harness stubs and routes for updating and unregistering", () => {
 		expect(sameRequests()).toHaveLength(2);
 	});
 });
+
+describe("the harness stub and route for registering a Package", () => {
+	const FIRST_NEW_PACKAGE = "00000000-0000-4000-8000-000000004311";
+	const REQUEST_LINE = /^\[harness\] (POST|MSCRM)/;
+	const BILLING = { name: "contoso_Contoso.Billing", version: "1.0.0", content: "UEsDBA==", solution: "ContosoCore" };
+
+	const pair = (search = "") => {
+		const stubs = loadHarnessShim({ search });
+		const routes = loadHarnessShim({ search });
+		const overRoutes = pluginRegistrationOperations(createDataverseHttp({ origin: "https://contoso-dev.crm.dynamics.com", fetchImpl: routes.fetch }));
+		const sameRegistration = async () => {
+			const timeless = ({ packages, assemblies, ...rest }: Awaited<ReturnType<typeof overRoutes.getRegistration>>) => ({
+				...rest,
+				packages: packages.map((pkg) => ({ ...pkg, modifiedOn: null })),
+				assemblies: assemblies.map((assembly) => ({ ...assembly, modifiedOn: null })),
+			});
+			const [stubbed, fetched] = await Promise.all([stubs.invoke("pluginRegistration.getRegistration", undefined), overRoutes.getRegistration()]);
+			expect(timeless(fetched)).toEqual(timeless(stubbed));
+			return fetched;
+		};
+		const sameRequests = () => {
+			const requests = (shim: typeof stubs) => shim.logs.filter((line) => REQUEST_LINE.test(line));
+			expect(requests(routes)).toEqual(requests(stubs));
+			return requests(routes);
+		};
+		return { stubs, overRoutes, sameRegistration, sameRequests };
+	};
+
+	it("adds the Package with one Assembly and two Plug-in Types, in the solution of the header", async () => {
+		const { stubs, overRoutes, sameRegistration, sameRequests } = pair();
+		await expect(stubs.invoke("pluginRegistration.registerPackage", BILLING)).resolves.toEqual({ id: FIRST_NEW_PACKAGE });
+		await expect(overRoutes.registerPackage(BILLING)).resolves.toEqual({ id: FIRST_NEW_PACKAGE });
+		expect(sameRequests()).toEqual([
+			'[harness] POST pluginpackages?$select=pluginpackageid {"name":"contoso_Contoso.Billing","uniquename":"contoso_Contoso.Billing","version":"1.0.0","content":"8 characters"}',
+			"[harness] MSCRM.SolutionUniqueName ContosoCore",
+		]);
+		const { packages, assemblies, pluginTypes } = await sameRegistration();
+		expect(packages.find((pkg) => pkg.id === FIRST_NEW_PACKAGE)).toMatchObject({ name: BILLING.name, uniqueName: BILLING.name, version: "1.0.0" });
+		const own = assemblies.filter((assembly) => assembly.packageId === FIRST_NEW_PACKAGE);
+		expect(own.map((assembly) => assembly.name)).toEqual(["Contoso.Billing"]);
+		expect(pluginTypes.filter((type) => type.assemblyId === own[0]?.id)).toHaveLength(2);
+	});
+
+	it("gives a second Package ids of its own, also in an empty Registration", async () => {
+		const { stubs, overRoutes, sameRegistration } = pair("?registration=empty");
+		for (const name of ["contoso_A", "contoso_B"]) {
+			await stubs.invoke("pluginRegistration.registerPackage", { ...BILLING, name });
+			await overRoutes.registerPackage({ ...BILLING, name });
+		}
+		const { packages, assemblies, pluginTypes } = await sameRegistration();
+		const ids = [...packages, ...assemblies, ...pluginTypes].map((part) => part.id);
+		expect([packages.length, assemblies.length, pluginTypes.length, new Set(ids).size]).toEqual([2, 2, 4, 8]);
+	});
+
+	it("refuses a name that is registered, a solution that is not there, and every create with the parameter", async () => {
+		const { stubs, overRoutes, sameRegistration } = pair();
+		const known = { ...BILLING, name: "contoso_Contoso.Plugins" };
+		await expect(stubs.invoke("pluginRegistration.registerPackage", known)).rejects.toThrow("exists already");
+		await expect(overRoutes.registerPackage(known)).rejects.toThrow("exists already");
+		const elsewhere = { ...BILLING, solution: "ContosoGone" };
+		await expect(stubs.invoke("pluginRegistration.registerPackage", elsewhere)).rejects.toThrow("does not exist in this environment");
+		await expect(overRoutes.registerPackage(elsewhere)).rejects.toThrow("does not exist in this environment");
+		const refusing = pair("?registrationFailRegister=1");
+		await expect(refusing.stubs.invoke("pluginRegistration.registerPackage", BILLING)).rejects.toThrow("does not accept");
+		await expect(refusing.overRoutes.registerPackage(BILLING)).rejects.toThrow("does not accept");
+		expect((await sameRegistration()).packages).toHaveLength(2);
+		expect((await refusing.sameRegistration()).packages).toHaveLength(2);
+	});
+});

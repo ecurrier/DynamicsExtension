@@ -3,6 +3,7 @@ import { useDeferredValue, useId, useMemo } from "react";
 
 import { type Registration } from "@/shared/types";
 
+import { useRegistrationActions } from "./actions";
 import { GroupItem } from "./GroupItem";
 import {
 	anyGroupOpen,
@@ -38,6 +39,7 @@ interface RegistrationListProps {
 export const RegistrationList = ({ registration, tableNames }: RegistrationListProps) => {
 	const styles = useStyles();
 	const listId = useId();
+	const { openRegisterPackage } = useRegistrationActions();
 	const grouping = usePluginRegistration((state) => state.grouping);
 	const search = usePluginRegistration((state) => state.search);
 	const filters = usePluginRegistration((state) => state.filters);
@@ -80,6 +82,7 @@ export const RegistrationList = ({ registration, tableNames }: RegistrationListP
 				onFiltersChange={setFilters}
 				onExpandAll={() => expandAll(keys)}
 				onCollapseAll={() => collapseAll(groupKeys(view.groups))}
+				onRegisterPackage={openRegisterPackage}
 			/>
 			<div id={listId} role="tabpanel" aria-label={GROUPING_LABELS[grouping]}>
 				{view.groups.length === 0 ? (

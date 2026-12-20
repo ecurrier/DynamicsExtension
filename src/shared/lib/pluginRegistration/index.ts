@@ -2,6 +2,7 @@ export * from "./builtFile";
 export * from "./filteringColumns";
 export * from "./groups";
 export * from "./imageRules";
+export * from "./packageRegister";
 export * from "./runOrder";
 export * from "./search";
 export * from "./stepDraft";

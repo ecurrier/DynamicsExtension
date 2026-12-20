@@ -10,6 +10,7 @@ import {
 	type Expansion,
 	groupIsExpandable,
 	groupKeys,
+	groupReveal,
 	imageKey,
 	isEmptyRegistration,
 	isNarrowed,
@@ -279,5 +280,33 @@ describe("stepReveal", () => {
 	it("is null for a step that is not in the Registration", () => {
 		expect(reveal("gone")).toBeNull();
 		expect(reveal("gone", { grouping: "table" })).toBeNull();
+	});
+});
+
+describe("groupReveal", () => {
+	const reveal = (kind: "package" | "assembly" | "pluginType", id: string, parts: Partial<Parameters<typeof groupReveal>[0]> = {}) =>
+		groupReveal({ registration, search: "", filters: NO_STEP_FILTERS, part: { kind, id }, ...parts });
+
+	it("names the group and the groups above it, always By Assembly", () => {
+		expect(reveal("package", "p2")).toEqual({ grouping: "assembly", groupKey: "package:p2", groupKeys: ["package:p2"], widen: false });
+		expect(reveal("pluginType", "t3")).toEqual({
+			grouping: "assembly",
+			groupKey: "pluginType:t3",
+			groupKeys: ["package:p1", "pluginType:t3"],
+			widen: false,
+		});
+		expect(reveal("assembly", "a2")?.groupKeys).toEqual(["assembly:a2"]);
+	});
+
+	it("asks to drop a search or a filter that hides the group, and keeps one that shows it", () => {
+		expect(reveal("package", "p1", { search: "credit" })?.widen).toBe(false);
+		expect(reveal("package", "p2", { search: "credit" })?.widen).toBe(true);
+		expect(reveal("pluginType", "t2", { search: "credit" })?.widen).toBe(true);
+		expect(reveal("package", "p2", { filters: { ...NO_STEP_FILTERS, hideManaged: true } })?.widen).toBe(true);
+	});
+
+	it("is null for a part that has no row", () => {
+		expect(reveal("package", "gone")).toBeNull();
+		expect(reveal("assembly", "a1")).toBeNull();
 	});
 });

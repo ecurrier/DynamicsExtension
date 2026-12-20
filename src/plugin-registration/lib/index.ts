@@ -1,6 +1,7 @@
 export * from "./captions";
 export * from "./filters";
 export * from "./grouping";
+export * from "./registerPackage";
 export * from "./rowFocus";
 export * from "./solutions";
 export * from "./stepForm";

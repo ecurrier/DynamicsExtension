@@ -7,6 +7,7 @@ import {
 	type ImageUpdate,
 	type MessageTable,
 	type MessageTables,
+	type PackageCreate,
 	type Registration,
 	type RegistrationAssembly,
 	type RegistrationImage,
@@ -96,6 +97,8 @@ const STATE_CONCURRENCY = 4;
 const SECURE_CONFIGURATIONS = "sdkmessageprocessingstepsecureconfigs";
 const SECURE_CONFIGURATION_BIND = "sdkmessageprocessingstepsecureconfigid@odata.bind";
 const SECURE_CONFIGURATION_LOOKUP = "_sdkmessageprocessingstepsecureconfigid_value";
+const NEW_PACKAGE_PATH = "pluginpackages?$select=pluginpackageid";
+
 const RETURN_REPRESENTATION = { Prefer: "return=representation" };
 
 const EXCLUDED_MESSAGES = ["SetStateDynamicEntity", "RemoveRelated", "SetRelated", "Execute"];
@@ -668,6 +671,7 @@ export interface PluginRegistrationOperations {
 	listSolutions: () => Promise<RegistrationSolution[]>;
 	getStepSolutions: (request: { id: string }) => Promise<StepSolution[]>;
 	addStepToSolution: (request: StepSolutionAddition) => Promise<void>;
+	registerPackage: (request: PackageCreate) => Promise<{ id: string }>;
 	updatePackage: (update: BuildUpdate) => Promise<void>;
 	updateAssembly: (update: BuildUpdate) => Promise<void>;
 	deletePackage: (request: { id: string }) => Promise<void>;
@@ -831,6 +835,25 @@ export const pluginRegistrationOperations = (http: DataverseHttp): PluginRegistr
 			SolutionUniqueName: requireSolution(solution),
 			AddRequiredComponents: false,
 		});
+	},
+	registerPackage: async ({ name, version, content, solution }) => {
+		const packageName = requireText(name, "Package name");
+		const created = await http.request<PackageRecord | undefined>(
+			"POST",
+			NEW_PACKAGE_PATH,
+			{
+				name: packageName,
+				uniquename: packageName,
+				version: requireText(version, "Package version"),
+				content: requireContent(content, "Package"),
+			},
+			solutionHeaders(solution, RETURN_REPRESENTATION)
+		);
+		const id = guidOrNull(created?.pluginpackageid);
+		if (!id) {
+			throw new Error("The platform did not return the new Package");
+		}
+		return { id };
 	},
 	updatePackage: async ({ id, content }) => {
 		await http.patch(`pluginpackages(${requireGuid(id, "Package")})`, { content: requireContent(content, "Package") });

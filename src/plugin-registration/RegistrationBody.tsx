@@ -1,10 +1,12 @@
-import { makeStyles, MessageBar, MessageBarBody, MessageBarTitle, Spinner, Text, tokens } from "@fluentui/react-components";
+import { Button, makeStyles, MessageBar, MessageBarBody, MessageBarTitle, Spinner, Text, tokens } from "@fluentui/react-components";
+import { Add20Regular } from "@fluentui/react-icons";
 
 import { EmptyState, type ExplainerStep, PageRequirementGate, StepExplainer } from "@/shared/components";
 import { describeError } from "@/shared/lib";
 
+import { useRegistrationActions } from "./actions";
 import { type PluginRegistrationGateway, type useRegistration } from "./hooks";
-import { isEmptyRegistration, type TableNames } from "./lib";
+import { isEmptyRegistration, REGISTER_PACKAGE_TEXT, type TableNames } from "./lib";
 import { RegistrationList } from "./RegistrationList";
 
 const REGISTRATION_STEPS: ExplainerStep[] = [
@@ -23,6 +25,9 @@ const useStyles = makeStyles({
 		border: `1px solid ${tokens.colorNeutralStroke2}`,
 		borderRadius: tokens.borderRadiusLarge,
 	},
+	action: {
+		alignSelf: "flex-start",
+	},
 	loading: {
 		padding: tokens.spacingVerticalXXL,
 	},
@@ -36,6 +41,7 @@ interface RegistrationContentProps {
 
 const RegistrationContent = ({ gateway, registration, tableNames }: RegistrationContentProps) => {
 	const styles = useStyles();
+	const { openRegisterPackage } = useRegistrationActions();
 	if (registration.isError) {
 		return (
 			<MessageBar intent="error" layout="multiline">
@@ -56,6 +62,9 @@ const RegistrationContent = ({ gateway, registration, tableNames }: Registration
 					Nothing is registered in this Environment
 				</Text>
 				<StepExplainer steps={REGISTRATION_STEPS} />
+				<Button appearance="primary" className={styles.action} icon={<Add20Regular />} onClick={openRegisterPackage}>
+					{REGISTER_PACKAGE_TEXT}
+				</Button>
 			</section>
 		);
 	}

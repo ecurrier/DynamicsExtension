@@ -2,6 +2,7 @@ import { createContext, useContext } from "react";
 import { createStore, type StoreApi, useStore } from "zustand";
 
 import { type ConnectionTarget } from "@/shared/connections";
+import { type PickedFile } from "@/shared/lib";
 import { applyStepDraftChange, NO_STEP_FILTERS } from "@/shared/lib/pluginRegistration";
 import {
 	type RegistrationGrouping,
@@ -14,12 +15,14 @@ import {
 } from "@/shared/types";
 
 import {
+	type GroupReveal,
 	isNarrowed,
 	isStepKey,
 	openedRegisterModal,
 	openedStepModal,
 	type RegisterModal,
 	type RegisterModalOpening,
+	type RegisterPackageModal,
 	registeredStepModal,
 	type StepModal,
 	type StepReveal,
@@ -37,6 +40,8 @@ export type RegisterModalPatch = Partial<Pick<RegisterModal, "busy" | "failure">
 
 export type UpdateModalPatch = Partial<Pick<UpdateModal, "busy" | "failure">>;
 
+export type RegisterPackageModalPatch = Partial<Pick<RegisterPackageModal, "busy" | "failure">>;
+
 export type StepRegisteredInPart = Extract<StepRegisterOutcome, { state: "registeredInPart" }>;
 
 export interface PluginRegistrationState {
@@ -50,6 +55,7 @@ export interface PluginRegistrationState {
 	stepStateRun: StepStateRun | null;
 	stepModal: StepModal | null;
 	registerModal: RegisterModal | null;
+	registerPackageModal: RegisterPackageModal | null;
 	updateModal: UpdateModal | null;
 	unregisterRun: UnregisterRun | null;
 	setConnection: (connection: ConnectionTarget) => void;
@@ -59,7 +65,7 @@ export interface PluginRegistrationState {
 	setOpen: (key: string, open: boolean) => void;
 	expandAll: (keys: readonly string[]) => void;
 	collapseAll: (groupKeys: readonly string[]) => void;
-	showGroups: (reveal: StepReveal) => void;
+	showGroups: (reveal: StepReveal | GroupReveal) => void;
 	setStepWriting: (stepId: string, writing: boolean) => void;
 	openStepStateRun: (run: StepStateRun) => void;
 	closeStepStateRun: () => void;
@@ -74,7 +80,10 @@ export interface PluginRegistrationState {
 	changeRegisterDraft: (visit: number, change: StepDraftChange) => void;
 	patchRegisterModal: (visit: number, patch: RegisterModalPatch) => void;
 	continueInStepModal: (visit: number, outcome: StepRegisteredInPart) => number | null;
-	openUpdateModal: (target: UpdateTarget) => number;
+	openRegisterPackageModal: () => number;
+	closeRegisterPackageModal: (visit?: number) => void;
+	patchRegisterPackageModal: (visit: number, patch: RegisterPackageModalPatch) => void;
+	openUpdateModal: (target: UpdateTarget, file?: PickedFile | null) => number;
 	closeUpdateModal: (visit?: number) => void;
 	patchUpdateModal: (visit: number, patch: UpdateModalPatch) => void;
 	openUnregisterRun: (run: UnregisterRun) => void;
@@ -123,6 +132,7 @@ export const createPluginRegistrationStore = ({ connection, grouping }: PluginRe
 		stepStateRun: null,
 		stepModal: null,
 		registerModal: null,
+		registerPackageModal: null,
 		updateModal: null,
 		unregisterRun: null,
 		setConnection: (next) =>
@@ -134,6 +144,7 @@ export const createPluginRegistrationStore = ({ connection, grouping }: PluginRe
 				stepStateRun: null,
 				stepModal: null,
 				registerModal: null,
+				registerPackageModal: null,
 				updateModal: null,
 				unregisterRun: null,
 			}),
@@ -148,8 +159,9 @@ export const createPluginRegistrationStore = ({ connection, grouping }: PluginRe
 			),
 		expandAll: (keys) => set((state) => ({ expanded: new Set([...state.expanded, ...keys]), closedWhileNarrowed: NOTHING })),
 		collapseAll: (groupKeys) => set((state) => ({ expanded: NOTHING, closedWhileNarrowed: isNarrowed(state) ? new Set(groupKeys) : NOTHING })),
-		showGroups: ({ groupKeys, widen }) =>
+		showGroups: ({ groupKeys, widen, ...reveal }) =>
 			set((state) => ({
+				grouping: "grouping" in reveal ? reveal.grouping : state.grouping,
 				expanded: new Set([...state.expanded, ...groupKeys]),
 				closedWhileNarrowed: widen ? NOTHING : withoutKeys(state.closedWhileNarrowed, groupKeys),
 				...(widen ? { search: "", filters: NO_STEP_FILTERS } : {}),
@@ -185,9 +197,18 @@ export const createPluginRegistrationStore = ({ connection, grouping }: PluginRe
 			set({ registerModal: null, stepModal: registeredStepModal({ visit: visits, draft: current.draft, outcome }) });
 			return visits;
 		},
-		openUpdateModal: (target) => {
+		openRegisterPackageModal: () => {
 			visits += 1;
-			set({ updateModal: { visit: visits, target, busy: null, failure: null } });
+			set({ registerPackageModal: { visit: visits, busy: null, failure: null } });
+			return visits;
+		},
+		closeRegisterPackageModal: (visit) =>
+			set((state) => (visit === undefined || state.registerPackageModal?.visit === visit ? { registerPackageModal: null } : {})),
+		patchRegisterPackageModal: (visit, patch) =>
+			set((state) => (state.registerPackageModal?.visit === visit ? { registerPackageModal: { ...state.registerPackageModal, ...patch } } : {})),
+		openUpdateModal: (target, file = null) => {
+			visits += 1;
+			set({ registerPackageModal: null, updateModal: { visit: visits, target, file, busy: null, failure: null } });
 			return visits;
 		},
 		closeUpdateModal: (visit) => set((state) => (visit === undefined || state.updateModal?.visit === visit ? { updateModal: null } : {})),

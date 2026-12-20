@@ -26,6 +26,7 @@ const COMMAND_TIMEOUTS: Partial<Record<CommandName, number>> = {
 	"pluginRegistration.getRegistration": 90_000,
 	"pluginRegistration.setStepState": 120_000,
 	"pluginRegistration.listMessages": 90_000,
+	"pluginRegistration.registerPackage": 300_000,
 	"pluginRegistration.updatePackage": 180_000,
 	"pluginRegistration.updateAssembly": 180_000,
 	"pluginRegistration.deletePackage": 120_000,

@@ -14,6 +14,7 @@ export interface RegistrationActions {
 	setGroupStepState: (request: GroupStepStateRequest) => void;
 	openStep: (stepId: string) => void;
 	openRegisterStep: (seed: StepSeed) => void;
+	openRegisterPackage: () => void;
 	openUpdate: (target: UpdateTarget) => void;
 	openUnregister: (target: UnregisterTarget, groupKey: string) => void;
 }

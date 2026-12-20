@@ -170,10 +170,12 @@ export type RegistrationGroup = RegistrationGroupSubject & {
 	stepIds: string[];
 };
 
-export interface UnregisterTarget {
+export interface RegistrationPart {
 	kind: "package" | "assembly" | "pluginType";
 	id: string;
 }
+
+export type UnregisterTarget = RegistrationPart;
 
 export interface UnregisterParent extends UnregisterTarget {
 	name: string;
@@ -304,6 +306,12 @@ export interface StepCreate extends InSolution {
 export interface StepSolutionAddition {
 	id: string;
 	solution: string;
+}
+
+export interface PackageCreate extends InSolution {
+	name: string;
+	version: string;
+	content: string;
 }
 
 export interface ImageCreate extends InSolution {

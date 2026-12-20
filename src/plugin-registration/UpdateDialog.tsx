@@ -36,9 +36,9 @@ interface UpdateDialogBodyProps {
 const UpdateDialogBody = ({ modal, gateway, entered, onUpdate }: UpdateDialogBodyProps) => {
 	const styles = useStepDialogStyles();
 	const patchUpdateModal = usePluginRegistration((state) => state.patchUpdateModal);
-	const { visit, target, busy, failure } = modal;
+	const { visit, target, file, busy, failure } = modal;
 	const idle = busy === null;
-	const builtFile = useBuiltFile(target.kind, () => patchUpdateModal(visit, { failure: null }));
+	const builtFile = useBuiltFile(target.kind, { initial: file, onPicked: () => patchUpdateModal(visit, { failure: null }) });
 	const { picked, choose } = builtFile;
 	const remembered = useRememberedHandle(target);
 	const layers = useRegistrationLayers(gateway, target.isManaged ? { id: target.id, componentName: REGISTRATION_COMPONENT_NAMES[target.kind] } : null);

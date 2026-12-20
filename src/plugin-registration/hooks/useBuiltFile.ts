@@ -17,6 +17,11 @@ export interface BuiltFile {
 	reuse: (handle: FileSystemFileHandle) => void;
 }
 
+interface BuiltFileOptions {
+	initial?: PickedFile | null;
+	onPicked?: () => void;
+}
+
 const reusedFile = async (handle: FileSystemFileHandle): Promise<PickedFile> => {
 	const file = await readFileFromHandle(handle);
 	if (!file) {
@@ -25,8 +30,8 @@ const reusedFile = async (handle: FileSystemFileHandle): Promise<PickedFile> => 
 	return { file, handle };
 };
 
-export const useBuiltFile = (kind: FileHandleOwner, onPicked?: () => void): BuiltFile => {
-	const [picked, setPicked] = useState<PickedFile | null>(null);
+export const useBuiltFile = (kind: FileHandleOwner, { initial = null, onPicked }: BuiltFileOptions = {}): BuiltFile => {
+	const [picked, setPicked] = useState(initial);
 	const [problem, setProblem] = useState<string | null>(null);
 
 	const accept = async (pending: Promise<PickedFile | null>, failure?: string) => {

@@ -13,6 +13,7 @@ import { type RegistrationActions, RegistrationActionsContext } from "./actions"
 import {
 	useNewBuildRefresh,
 	usePluginRegistrationGateway,
+	useRegisterPackage,
 	useRegistration,
 	useRegistrationSolution,
 	useStepModal,
@@ -23,6 +24,7 @@ import {
 } from "./hooks";
 import { toGrouping } from "./lib";
 import { PluginRegistrationHeader } from "./PluginRegistrationHeader";
+import { RegisterPackageDialog } from "./RegisterPackageDialog";
 import { RegistrationBody } from "./RegistrationBody";
 import { StepDialog } from "./StepDialog";
 import { createPluginRegistrationStore, PluginRegistrationStoreContext, usePluginRegistration } from "./store";
@@ -83,12 +85,13 @@ const PluginRegistrationWorkspace = ({ hosted }: PluginRegistrationWorkspaceProp
 	const unregisterRun = usePluginRegistration((state) => state.unregisterRun);
 	const closeUnregisterRun = usePluginRegistration((state) => state.closeUnregisterRun);
 	const { openUpdate, runUpdate, returnFromUpdate } = useUpdate(gateway);
+	const { openRegisterPackage, runRegisterPackage, updateInstead, returnFromRegisterPackage } = useRegisterPackage(gateway, openUpdate);
 	const { openUnregister, executeUnregister, onUnregistered, returnFromUnregister } = useUnregister(gateway);
 	const solution = useRegistrationSolution(connection);
 	const { openStep, openRegisterStep, duplicateStep, returnFocus, saveStep, deleteStep, registerStep } = useStepModal(gateway, solution.solution.uniqueName);
 	const actions = useMemo<RegistrationActions>(
-		() => ({ toggleStep, setGroupStepState, openStep, openRegisterStep, openUpdate, openUnregister }),
-		[toggleStep, setGroupStepState, openStep, openRegisterStep, openUpdate, openUnregister]
+		() => ({ toggleStep, setGroupStepState, openStep, openRegisterStep, openRegisterPackage, openUpdate, openUnregister }),
+		[toggleStep, setGroupStepState, openStep, openRegisterStep, openRegisterPackage, openUpdate, openUnregister]
 	);
 	useNewBuildRefresh();
 	const environmentMissing = connection.kind === "environment" && !environmentsLoading && !byId[connection.environmentId];
@@ -151,6 +154,14 @@ const PluginRegistrationWorkspace = ({ hosted }: PluginRegistrationWorkspaceProp
 				onFinished={onUnregistered}
 				onClose={closeUnregisterRun}
 				onClosed={returnFromUnregister}
+			/>
+			<RegisterPackageDialog
+				gateway={gateway}
+				registration={registration.data}
+				solution={solution}
+				onRegister={runRegisterPackage}
+				onUpdateInstead={updateInstead}
+				onClosed={returnFromRegisterPackage}
 			/>
 			<UpdateDialog gateway={gateway} onUpdate={runUpdate} onClosed={returnFromUpdate} />
 			<StepDialog

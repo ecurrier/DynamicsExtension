@@ -1,5 +1,12 @@
-import { groupRegistration, stepMatches, stepPassesFilters } from "@/shared/lib/pluginRegistration";
-import { type Registration, type RegistrationGroup, type RegistrationGrouping, type RegistrationStep, type StepFilters } from "@/shared/types";
+import { groupRegistration, registrationPartKey, stepMatches, stepPassesFilters } from "@/shared/lib/pluginRegistration";
+import {
+	type Registration,
+	type RegistrationGroup,
+	type RegistrationGrouping,
+	type RegistrationPart,
+	type RegistrationStep,
+	type StepFilters,
+} from "@/shared/types";
 
 import { isFiltering } from "./filters";
 
@@ -100,6 +107,43 @@ export const stepReveal = ({
 	}
 	const shown = !isNarrowed({ search, filters }) || narrowedSteps({ registration, search, filters }).some((step) => step.id === stepId);
 	return { groupKeys, widen: !shown };
+};
+
+export interface GroupReveal extends StepReveal {
+	grouping: RegistrationGrouping;
+	groupKey: string;
+}
+
+const PART_GROUPING: RegistrationGrouping = "assembly";
+
+const groupPath = (groups: readonly RegistrationGroup[], key: string): string[] | null => {
+	for (const group of groups) {
+		const beneath = group.key === key ? [] : groupPath(group.groups, key);
+		if (beneath) {
+			return [group.key, ...beneath];
+		}
+	}
+	return null;
+};
+
+export const groupReveal = ({
+	registration,
+	search,
+	filters,
+	part,
+}: {
+	registration: Registration;
+	search: string;
+	filters: StepFilters;
+	part: RegistrationPart;
+}): GroupReveal | null => {
+	const groupKey = registrationPartKey(part);
+	const groupKeys = groupPath(groupRegistration(registration, PART_GROUPING), groupKey);
+	if (!groupKeys) {
+		return null;
+	}
+	const shown = registrationView({ registration, grouping: PART_GROUPING, search, filters });
+	return { grouping: PART_GROUPING, groupKey, groupKeys, widen: groupPath(shown.groups, groupKey) === null };
 };
 
 export const groupIsExpandable = (group: RegistrationGroup): boolean => group.groups.length > 0 || group.stepIds.length > 0;

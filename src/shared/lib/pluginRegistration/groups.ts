@@ -5,6 +5,7 @@ import {
 	type RegistrationGrouping,
 	type RegistrationGroupSubject,
 	type RegistrationPackage,
+	type RegistrationPart,
 	type RegistrationPluginType,
 	type RegistrationStep,
 } from "@/shared/types";
@@ -38,11 +39,7 @@ const compareTables = (left: string | null, right: string | null): number => {
 const compareTriggers: StepComparator = (left, right) =>
 	compareText(left.message, right.message) || compareTables(left.table, right.table) || compareRunOrder(left, right);
 
-const packageKey = (id: string): string => `package:${id}`;
-
-const assemblyKey = (id: string): string => `assembly:${id}`;
-
-const pluginTypeKey = (id: string): string => `pluginType:${id}`;
+export const registrationPartKey = ({ kind, id }: RegistrationPart): string => `${kind}:${id}`;
 
 const tableKey = (table: string | null): string => `table:${table ?? ""}`;
 
@@ -89,7 +86,7 @@ const groupByAssembly = (registration: Registration, steps: readonly Registratio
 	const pluginTypeGroup = (pluginType: RegistrationPluginType): RegistrationGroup =>
 		leaf({
 			subject: { kind: "pluginType", pluginType },
-			key: pluginTypeKey(pluginType.id),
+			key: registrationPartKey({ kind: "pluginType", id: pluginType.id }),
 			steps: stepsByPluginType.get(pluginType.id) ?? [],
 			order: compareTriggers,
 		});
@@ -98,13 +95,13 @@ const groupByAssembly = (registration: Registration, steps: readonly Registratio
 		[...(pluginTypesByAssembly.get(assemblyId) ?? [])].sort((left, right) => compareText(left.typeName, right.typeName)).map(pluginTypeGroup);
 
 	const assemblyGroup = (assembly: RegistrationAssembly): RegistrationGroup =>
-		branch({ kind: "assembly", assembly }, assemblyKey(assembly.id), pluginTypeGroups(assembly.id));
+		branch({ kind: "assembly", assembly }, registrationPartKey({ kind: "assembly", id: assembly.id }), pluginTypeGroups(assembly.id));
 
 	const packageGroup = (pkg: RegistrationPackage): RegistrationGroup => {
 		const assemblies = [...(assembliesByPackage.get(pkg.id) ?? [])].sort((left, right) => compareText(left.name, right.name));
 		const [only, ...others] = assemblies;
 		const groups = only && others.length === 0 ? pluginTypeGroups(only.id) : assemblies.map(assemblyGroup);
-		return branch({ kind: "package", package: pkg }, packageKey(pkg.id), groups);
+		return branch({ kind: "package", package: pkg }, registrationPartKey({ kind: "package", id: pkg.id }), groups);
 	};
 
 	const classicAssemblies = registration.assemblies.filter((assembly) => assembly.packageId === null || !packageIds.has(assembly.packageId));

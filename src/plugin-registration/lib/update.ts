@@ -1,4 +1,4 @@
-import { type FileHandleOwner } from "@/shared/lib";
+import { type FileHandleOwner, type PickedFile } from "@/shared/lib";
 import { fileNameMatchesAssembly, fileNameMatchesPackage } from "@/shared/lib/pluginRegistration";
 import { type Registration, type RegistrationGroup, type SolutionLayers } from "@/shared/types";
 
@@ -25,6 +25,7 @@ export interface UpdateFailure {
 export interface UpdateModal {
 	visit: number;
 	target: UpdateTarget;
+	file: PickedFile | null;
 	busy: UpdatePhase | null;
 	failure: UpdateFailure | null;
 }

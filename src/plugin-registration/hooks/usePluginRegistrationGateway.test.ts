@@ -131,6 +131,19 @@ describe("pluginRegistrationGateway", () => {
 		expect(calls.map((call) => `${call.method} ${call.path}`)).toEqual([`PATCH pluginassemblies(${STEP})`]);
 	});
 
+	it("gives the registration of a Package the most time, on both Connections", async () => {
+		mocks.invoke.mockClear();
+		const request = { name: "contoso_Contoso.Billing", version: "1.0.0", content: "UEsDBA==", solution: "ContosoCore" };
+		await createGateway(pluginRegistrationGateway, { kind: "page", tabId: 4, ready: true }).ops.registerPackage(request);
+		expect(mocks.invoke.mock.calls).toEqual([[4, "pluginRegistration.registerPackage", request, { timeoutMs: 300_000 }]]);
+		const { http } = createFakeHttp({ "POST pluginpackages": { pluginpackageid: STEP } });
+		fake.http = http;
+		await expect(createGateway(pluginRegistrationGateway, { kind: "environment", environment }).ops.registerPackage(request)).resolves.toEqual({
+			id: STEP,
+		});
+		expect(mocks.getEnvironmentHttp).toHaveBeenLastCalledWith(environment, { timeoutMs: 300_000 });
+	});
+
 	it("sends the writes of an Image to the page, and over the Environment's own http", async () => {
 		mocks.invoke.mockClear();
 		const create = { stepId: STEP, type: "PreImage" as const, entityAlias: "Before", columns: ["name"], messagePropertyName: "Target" };

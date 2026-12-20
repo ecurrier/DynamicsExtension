@@ -20,4 +20,12 @@ const hasHttpStatus = (error: unknown, statuses: readonly number[]): boolean => 
 
 export const isNotFoundError = (error: unknown): boolean => hasHttpStatus(error, [404]);
 
+export const isTimeoutError = (error: unknown): boolean => {
+	if (typeof error !== "object" || error === null) {
+		return false;
+	}
+	const { name, code } = error as { name?: unknown; code?: unknown };
+	return name === "DataverseTimeoutError" || (name === "PageCommandError" && code === "Timeout");
+};
+
 export const isAccessDeniedError = (error: unknown): boolean => hasHttpStatus(error, [401, 403]);

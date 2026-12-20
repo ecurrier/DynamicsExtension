@@ -1,6 +1,7 @@
 import { type SyntaxNode } from "@lezer/common";
 import { parser } from "@lezer/xml";
 
+import { decodeXmlReference } from "../xmlReferences";
 import { isValidChild } from "./schema";
 import {
 	type FetchXmlParseError,
@@ -26,8 +27,6 @@ type Fragment = { readonly nodes: readonly XmlNode[]; readonly errors: readonly 
 
 type PendingText = { readonly value: string; readonly from: number; readonly to: number };
 
-const PREDEFINED_ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" };
-
 const REFERENCE_OR_BREAK = /&(#x[0-9a-fA-F]+|#[0-9]+|[^;\s&<]+);|\r\n?|[\t\n]/g;
 
 const XML_DECLARATION = /^<\?xml(\s|\?>)/;
@@ -41,28 +40,12 @@ const report = (context: Context, message: string, from: number, to: number): vo
 
 const sliceOf = (context: Context, node: SyntaxNode): string => context.source.slice(node.from, node.to);
 
-const isCharacter = (code: number): boolean =>
-	code === 0x9 ||
-	code === 0xa ||
-	code === 0xd ||
-	(code >= 0x20 && code <= 0xd7ff) ||
-	(code >= 0xe000 && code <= 0xfffd) ||
-	(code >= 0x10000 && code <= 0x10ffff);
-
 const decodeReference = (context: Context, body: string, from: number, to: number): string | undefined => {
-	if (!body.startsWith("#")) {
-		const value = PREDEFINED_ENTITIES[body];
-		if (value === undefined) {
-			report(context, `&${body}; is not a known XML entity`, from, to);
-		}
-		return value;
+	const value = decodeXmlReference(body);
+	if (value === undefined) {
+		report(context, `&${body}; is not a ${body.startsWith("#") ? "valid character" : "known XML entity"}`, from, to);
 	}
-	const code = body.startsWith("#x") ? parseInt(body.slice(2), 16) : parseInt(body.slice(1), 10);
-	if (!isCharacter(code)) {
-		report(context, `&${body}; is not a valid character`, from, to);
-		return undefined;
-	}
-	return String.fromCodePoint(code);
+	return value;
 };
 
 const decode = (context: Context, raw: string, start: number, inAttribute: boolean): string =>

@@ -1,7 +1,7 @@
 import { type QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 
-import { fileHandleKey, getFileHandle, readFileWithoutAsking } from "@/shared/lib";
+import { fileHandleKey, getFileHandle, readFileWithoutAsking, setFileHandle } from "@/shared/lib";
 import { isNewBuild } from "@/shared/lib/pluginRegistration";
 
 import { usePluginRegistrationGateway } from "./usePluginRegistrationGateway";
@@ -22,6 +22,21 @@ export const refreshRememberedFile = (queryClient: QueryClient, handleKey: strin
 		queryClient.invalidateQueries({ queryKey: [FILE_HANDLE, handleKey] }),
 		queryClient.invalidateQueries({ queryKey: [REMEMBERED_BUILD, handleKey] }),
 	]);
+
+export const rememberFile = async ({
+	queryClient,
+	handleKey,
+	handle,
+}: {
+	queryClient: QueryClient;
+	handleKey: string | null;
+	handle: FileSystemFileHandle | null;
+}): Promise<void> => {
+	if (handle && handleKey !== null) {
+		await setFileHandle(handleKey, handle);
+	}
+	void refreshRememberedFile(queryClient, handleKey);
+};
 
 const useHandleKey = (target: RememberedTarget): string | null => {
 	const gateway = usePluginRegistrationGateway(usePluginRegistration((state) => state.connection));

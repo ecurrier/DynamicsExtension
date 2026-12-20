@@ -1,5 +1,5 @@
 import { Button, makeStyles, Menu, MenuButton, MenuItemCheckbox, MenuList, MenuPopover, MenuTrigger, Tab, TabList, tokens } from "@fluentui/react-components";
-import { Filter20Regular } from "@fluentui/react-icons";
+import { Add20Regular, Filter20Regular } from "@fluentui/react-icons";
 
 import { SearchField } from "@/shared/components";
 import { type RegistrationGrouping, type StepFilters } from "@/shared/types";
@@ -11,11 +11,13 @@ import {
 	filtersFrom,
 	GROUPING_LABELS,
 	GROUPINGS,
+	REGISTER_PACKAGE_TEXT,
 	STEP_FILTER_KEYS,
 	STEP_FILTER_LABELS,
 	toGrouping,
 } from "./lib";
-import { NARROW_LIST } from "./rowStyles";
+
+const COMPACT_BAR = "@container (max-width: 860px)";
 
 const FILTERS_NAME = "filters";
 
@@ -36,15 +38,14 @@ const useStyles = makeStyles({
 		flexShrink: 1,
 		flexBasis: "160px",
 		maxWidth: "320px",
-		[NARROW_LIST]: {
+		[COMPACT_BAR]: {
+			flexBasis: "calc(100% - 280px)",
+			minWidth: "140px",
 			maxWidth: "none",
 		},
 	},
 	spacer: {
 		flexGrow: 1,
-		[NARROW_LIST]: {
-			display: "none",
-		},
 	},
 	toggle: {
 		flexShrink: 0,
@@ -63,6 +64,7 @@ interface RegistrationBarProps {
 	onFiltersChange: (filters: StepFilters) => void;
 	onExpandAll: () => void;
 	onCollapseAll: () => void;
+	onRegisterPackage: () => void;
 }
 
 export const RegistrationBar = ({
@@ -77,6 +79,7 @@ export const RegistrationBar = ({
 	onFiltersChange,
 	onExpandAll,
 	onCollapseAll,
+	onRegisterPackage,
 }: RegistrationBarProps) => {
 	const styles = useStyles();
 	return (
@@ -131,6 +134,9 @@ export const RegistrationBar = ({
 				aria-controls={listId}
 				onClick={anyOpen ? onCollapseAll : onExpandAll}>
 				{anyOpen ? "Collapse all" : "Expand all"}
+			</Button>
+			<Button className={styles.toggle} icon={<Add20Regular />} onClick={onRegisterPackage}>
+				{REGISTER_PACKAGE_TEXT}
 			</Button>
 		</div>
 	);

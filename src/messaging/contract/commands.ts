@@ -34,6 +34,7 @@ import {
 	type MessageTables,
 	type NamedFetchXml,
 	type PageContext,
+	type PackageCreate,
 	type PageTarget,
 	type PluginPackage,
 	type PluginPackageUpdate,
@@ -201,6 +202,7 @@ export interface CommandMap {
 	"pluginRegistration.listSolutions": { args: void; result: RegistrationSolution[]; kind: "query" };
 	"pluginRegistration.getStepSolutions": { args: { id: string }; result: StepSolution[]; kind: "query" };
 	"pluginRegistration.addStepToSolution": { args: StepSolutionAddition; result: void; kind: "mutation" };
+	"pluginRegistration.registerPackage": { args: PackageCreate; result: { id: string }; kind: "mutation" };
 	"pluginRegistration.updatePackage": { args: BuildUpdate; result: void; kind: "mutation" };
 	"pluginRegistration.updateAssembly": { args: BuildUpdate; result: void; kind: "mutation" };
 	"pluginRegistration.deletePackage": { args: { id: string }; result: void; kind: "mutation" };

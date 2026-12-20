@@ -20,6 +20,8 @@ export * from "./StepSolutions";
 export * from "./BuiltFileZone";
 export * from "./UpdateAction";
 export * from "./UpdateDialog";
+export * from "./PackageFacts";
+export * from "./RegisterPackageDialog";
 export * from "./rowKeys";
 export * from "./rowStyles";
 export * from "./store";
