@@ -897,14 +897,25 @@ describe("pluginRegistrationOperations.deleteStep", () => {
 		expect(calls.map((call) => call.method)).toEqual(["GET", "DELETE"]);
 	});
 
-	it("still succeeds when the secure configuration cannot be deleted", async () => {
+	it("still succeeds when the secure configuration is gone already", async () => {
 		const { http } = createFakeHttp({
 			[`GET sdkmessageprocessingsteps(${STEP_UPDATE})`]: { _sdkmessageprocessingstepsecureconfigid_value: SECURE },
 			"DELETE sdkmessageprocessingstepsecureconfigs": () => {
-				throw new DataverseHttpError(403, "Forbidden", "");
+				throw new DataverseHttpError(404, "Not Found", "");
 			},
 		});
-		await expect(pluginRegistrationOperations(http).deleteStep({ id: STEP_UPDATE })).resolves.toBeUndefined();
+		await expect(pluginRegistrationOperations(http).deleteStep({ id: STEP_UPDATE })).resolves.toEqual({ secureConfigurationFailure: null });
+	});
+
+	it("still succeeds when the secure configuration cannot be deleted, and says so", async () => {
+		const { http } = createFakeHttp({
+			[`GET sdkmessageprocessingsteps(${STEP_UPDATE})`]: { _sdkmessageprocessingstepsecureconfigid_value: SECURE },
+			"DELETE sdkmessageprocessingstepsecureconfigs": () => {
+				throw new DataverseHttpError(403, "Forbidden", JSON.stringify({ error: { message: "No delete privilege." } }));
+			},
+		});
+		const deletion = await pluginRegistrationOperations(http).deleteStep({ id: STEP_UPDATE });
+		expect(deletion.secureConfigurationFailure).toContain("No delete privilege.");
 	});
 
 	it("fails with the platform's message and leaves the secure configuration alone when the step is not deleted", async () => {
@@ -1411,5 +1422,56 @@ describe("pluginRegistrationOperations, a secure configuration for a step that d
 			},
 		});
 		await expect(pluginRegistrationOperations(refusing.http).deleteSecureConfiguration({ stepId: null, id: SECURE })).rejects.toThrow("403 Forbidden");
+	});
+});
+
+describe("pluginRegistrationOperations, updating and unregistering", () => {
+	it("updates a Package and an Assembly with the content alone", async () => {
+		const { http, calls } = createFakeHttp();
+		const operations = pluginRegistrationOperations(http);
+		await operations.updatePackage({ id: `{${PACKAGE.toUpperCase()}}`, content: "UEsDBA==" });
+		await operations.updateAssembly({ id: CLASSIC_ASSEMBLY, content: "TVqQAA==" });
+		expect(calls).toEqual([
+			{ method: "PATCH", path: `pluginpackages(${PACKAGE})`, body: { content: "UEsDBA==" }, headers: undefined },
+			{ method: "PATCH", path: `pluginassemblies(${CLASSIC_ASSEMBLY})`, body: { content: "TVqQAA==" }, headers: undefined },
+		]);
+	});
+
+	it("deletes a Package, an Assembly and a Plug-in Type with one request each", async () => {
+		const { http, calls } = createFakeHttp();
+		const operations = pluginRegistrationOperations(http);
+		await operations.deletePackage({ id: PACKAGE });
+		await operations.deleteAssembly({ id: CLASSIC_ASSEMBLY });
+		await operations.deletePluginType({ id: TYPE_ROLLUP });
+		expect(calls.map((call) => `${call.method} ${call.path}`)).toEqual([
+			`DELETE pluginpackages(${PACKAGE})`,
+			`DELETE pluginassemblies(${CLASSIC_ASSEMBLY})`,
+			`DELETE plugintypes(${TYPE_ROLLUP})`,
+		]);
+	});
+
+	it("rejects empty content and a bad id before any request", async () => {
+		const { http, calls } = createFakeHttp();
+		const operations = pluginRegistrationOperations(http);
+		const invalid = { code: "InvalidArgument" };
+		await expect(operations.updatePackage({ id: PACKAGE, content: "" })).rejects.toMatchObject(invalid);
+		await expect(operations.updateAssembly({ id: CLASSIC_ASSEMBLY, content: "" })).rejects.toMatchObject(invalid);
+		await expect(operations.updatePackage({ id: "nope", content: "UEsDBA==" })).rejects.toMatchObject(invalid);
+		await expect(operations.updateAssembly({ id: "nope", content: "TVqQAA==" })).rejects.toMatchObject(invalid);
+		await expect(operations.deletePackage({ id: "nope" })).rejects.toMatchObject(invalid);
+		await expect(operations.deleteAssembly({ id: "nope" })).rejects.toMatchObject(invalid);
+		await expect(operations.deletePluginType({ id: "nope" })).rejects.toMatchObject(invalid);
+		expect(calls).toEqual([]);
+	});
+
+	it("passes on the platform's message when an update is rejected", async () => {
+		const { http } = createFakeHttp({
+			"PATCH pluginpackages": () => {
+				throw new DataverseHttpError(400, "Bad Request", JSON.stringify({ error: { message: "A removed type is used by a step." } }));
+			},
+		});
+		await expect(pluginRegistrationOperations(http).updatePackage({ id: PACKAGE, content: "UEsDBA==" })).rejects.toThrow(
+			"A removed type is used by a step."
+		);
 	});
 });

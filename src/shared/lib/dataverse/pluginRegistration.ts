@@ -1,4 +1,5 @@
 import {
+	type BuildUpdate,
 	IMAGE_TYPE_CODES,
 	type ImageChanges,
 	type ImageCreate,
@@ -21,6 +22,7 @@ import {
 	type SolutionLayers,
 	type StepChanges,
 	type StepCreate,
+	type StepDeletion,
 	type StepMessage,
 	type StepSecureConfiguration,
 	type StepSolution,
@@ -496,6 +498,22 @@ const toNewStepPayload = (step: StepCreate): Record<string, unknown> => ({
 		: { [SECURE_CONFIGURATION_BIND]: bound(SECURE_CONFIGURATIONS, step.secureConfigurationId, "Secure configuration") }),
 });
 
+const requireContent = (content: string, label: string): string => {
+	if (content.length === 0) {
+		throw new DataverseOperationError("InvalidArgument", `The ${label} content is empty`);
+	}
+	return content;
+};
+
+const deleteSecureConfigurationOf = async (http: DataverseHttp, id: string): Promise<StepDeletion> => {
+	try {
+		await http.delete(`${SECURE_CONFIGURATIONS}(${id})`);
+		return { secureConfigurationFailure: null };
+	} catch (error) {
+		return { secureConfigurationFailure: isNotFoundError(error) ? null : describeError(error) };
+	}
+};
+
 const deleteQuietly = (http: DataverseHttp, path: string): Promise<void> => http.delete(path).catch(() => undefined);
 
 const byName = <T extends { name: string }>(left: T, right: T): number => left.name.localeCompare(right.name, undefined, { sensitivity: "base" });
@@ -637,7 +655,7 @@ export interface PluginRegistrationOperations {
 	setStepState: (change: StepStateChange) => Promise<StepStateResult>;
 	createStep: (request: StepCreate) => Promise<{ id: string }>;
 	updateStep: (update: StepUpdate) => Promise<void>;
-	deleteStep: (request: { id: string }) => Promise<void>;
+	deleteStep: (request: { id: string }) => Promise<StepDeletion>;
 	createSecureConfiguration: (request: SecureConfigurationCreate) => Promise<{ id: string }>;
 	updateSecureConfiguration: (request: SecureConfigurationUpdate) => Promise<void>;
 	deleteSecureConfiguration: (request: SecureConfigurationRemoval) => Promise<void>;
@@ -650,6 +668,11 @@ export interface PluginRegistrationOperations {
 	listSolutions: () => Promise<RegistrationSolution[]>;
 	getStepSolutions: (request: { id: string }) => Promise<StepSolution[]>;
 	addStepToSolution: (request: StepSolutionAddition) => Promise<void>;
+	updatePackage: (update: BuildUpdate) => Promise<void>;
+	updateAssembly: (update: BuildUpdate) => Promise<void>;
+	deletePackage: (request: { id: string }) => Promise<void>;
+	deleteAssembly: (request: { id: string }) => Promise<void>;
+	deletePluginType: (request: { id: string }) => Promise<void>;
 }
 
 export const pluginRegistrationOperations = (http: DataverseHttp): PluginRegistrationOperations => ({
@@ -728,9 +751,7 @@ export const pluginRegistrationOperations = (http: DataverseHttp): PluginRegistr
 		const secured = await http.get<SecuredStepRecord | undefined>(`sdkmessageprocessingsteps(${stepId})?$select=${SECURE_CONFIGURATION_LOOKUP}`);
 		const secureConfigurationId = guidOrNull(secured?.[SECURE_CONFIGURATION_LOOKUP]);
 		await http.delete(`sdkmessageprocessingsteps(${stepId})`);
-		if (secureConfigurationId) {
-			await deleteQuietly(http, `${SECURE_CONFIGURATIONS}(${secureConfigurationId})`);
-		}
+		return secureConfigurationId ? deleteSecureConfigurationOf(http, secureConfigurationId) : { secureConfigurationFailure: null };
 	},
 	createSecureConfiguration: async ({ stepId, value }) => {
 		const step = stepId === null ? null : requireGuid(stepId, "Step");
@@ -810,5 +831,20 @@ export const pluginRegistrationOperations = (http: DataverseHttp): PluginRegistr
 			SolutionUniqueName: requireSolution(solution),
 			AddRequiredComponents: false,
 		});
+	},
+	updatePackage: async ({ id, content }) => {
+		await http.patch(`pluginpackages(${requireGuid(id, "Package")})`, { content: requireContent(content, "Package") });
+	},
+	updateAssembly: async ({ id, content }) => {
+		await http.patch(`pluginassemblies(${requireGuid(id, "Assembly")})`, { content: requireContent(content, "Assembly") });
+	},
+	deletePackage: async ({ id }) => {
+		await http.delete(`pluginpackages(${requireGuid(id, "Package")})`);
+	},
+	deleteAssembly: async ({ id }) => {
+		await http.delete(`pluginassemblies(${requireGuid(id, "Assembly")})`);
+	},
+	deletePluginType: async ({ id }) => {
+		await http.delete(`plugintypes(${requireGuid(id, "Plug-in Type")})`);
 	},
 });

@@ -1,6 +1,8 @@
 import { createContext, useContext } from "react";
 
-import { type RegistrationStep, type StepSeed } from "@/shared/types";
+import { type RegistrationStep, type StepSeed, type UnregisterTarget } from "@/shared/types";
+
+import { type UpdateTarget } from "./lib";
 
 export interface GroupStepStateRequest {
 	steps: readonly RegistrationStep[];
@@ -12,6 +14,8 @@ export interface RegistrationActions {
 	setGroupStepState: (request: GroupStepStateRequest) => void;
 	openStep: (stepId: string) => void;
 	openRegisterStep: (seed: StepSeed) => void;
+	openUpdate: (target: UpdateTarget) => void;
+	openUnregister: (target: UnregisterTarget, groupKey: string) => void;
 }
 
 export const RegistrationActionsContext = createContext<RegistrationActions | null>(null);

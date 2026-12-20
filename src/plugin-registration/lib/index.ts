@@ -8,5 +8,7 @@ export * from "./stepImages";
 export * from "./stepModal";
 export * from "./stepRegister";
 export * from "./stepState";
+export * from "./unregister";
+export * from "./update";
 export * from "./view";
 export * from "./warnings";

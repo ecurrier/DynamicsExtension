@@ -2,6 +2,8 @@ import { tokens, treeItemLayoutClassNames } from "@fluentui/react-components";
 
 export const STEP_ROW_ATTRIBUTE = "data-registration-step";
 
+export const GROUP_ROW_ATTRIBUTE = "data-registration-group";
+
 const TREE = '[role="tree"]';
 
 const TREE_ITEMS = `${TREE} [role="treeitem"]`;
@@ -28,6 +30,12 @@ export const focusStepRow = (stepId: string | null, opener: Element | null): voi
 			document.querySelector<HTMLElement>(`${TREE_ITEMS}[tabindex="0"]`) ??
 			document.querySelector<HTMLElement>(TREE_ITEMS));
 	target?.focus();
+};
+
+export const focusGroupRow = (groupKey: string): void => {
+	if (!canTakeFocus(document.activeElement)) {
+		focusStepRow(null, document.querySelector(`[${GROUP_ROW_ATTRIBUTE}="${CSS.escape(groupKey)}"]`));
+	}
 };
 
 export const whenStepRowShown = (stepId: string, onShown: (row: HTMLElement) => void): (() => void) => {

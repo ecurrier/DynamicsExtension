@@ -170,6 +170,26 @@ export type RegistrationGroup = RegistrationGroupSubject & {
 	stepIds: string[];
 };
 
+export interface UnregisterTarget {
+	kind: "package" | "assembly" | "pluginType";
+	id: string;
+}
+
+export interface UnregisterParent extends UnregisterTarget {
+	name: string;
+}
+
+export type UnregisterItem = { kind: "step"; step: RegistrationStep; secureConfiguration: boolean } | { kind: "parent"; parent: UnregisterParent };
+
+export interface UnregisterPlan {
+	target: UnregisterParent;
+	ownerPackage: string | null;
+	pluginTypes: number;
+	steps: number;
+	images: number;
+	items: UnregisterItem[];
+}
+
 export type StepWarning = "updateWithoutFilteringColumns" | "imageWithAllColumns" | "duplicateStep";
 
 export interface StepFilters {
@@ -219,6 +239,15 @@ export interface StepChanges {
 export interface StepUpdate {
 	id: string;
 	changes: StepChanges;
+}
+
+export interface StepDeletion {
+	secureConfigurationFailure: string | null;
+}
+
+export interface BuildUpdate {
+	id: string;
+	content: string;
 }
 
 export interface SecureConfigurationCreate {

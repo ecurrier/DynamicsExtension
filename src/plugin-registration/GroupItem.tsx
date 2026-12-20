@@ -6,6 +6,7 @@ import { type RegistrationGroup, type RegistrationGrouping } from "@/shared/type
 
 import { GroupActions } from "./GroupActions";
 import {
+	GROUP_ROW_ATTRIBUTE,
 	groupCaption,
 	groupFullName,
 	groupIsExpandable,
@@ -46,12 +47,14 @@ export const GroupItem = memo(({ group, top = false, parent = null, grouping, st
 	const expandable = groupIsExpandable(group);
 	const title = groupTitle(group);
 	const fullName = groupFullName(group);
+	const rowAttributes = { [GROUP_ROW_ATTRIBUTE]: group.key };
 	return (
 		<TreeItem
 			itemType={expandable ? "branch" : "leaf"}
 			value={group.key}
 			aria-label={groupLabel(group, tableNames)}
-			className={mergeClasses(top && styles.card, !expandable && rowStyles.inert)}>
+			className={mergeClasses(top && styles.card, !expandable && rowStyles.inert)}
+			{...rowAttributes}>
 			<TreeItemLayout
 				className={mergeClasses(rowStyles.row, rowStyles.groupRow)}
 				main={{ className: rowStyles.main }}

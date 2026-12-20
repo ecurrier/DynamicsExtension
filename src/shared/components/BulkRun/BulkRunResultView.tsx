@@ -46,7 +46,7 @@ export const BulkRunResultView = <TArgs,>({ result }: BulkRunResultViewProps<TAr
 		message: outcome.message ?? "",
 	}));
 	const columns: DataTableColumn<BulkRunRow>[] = [
-		{ id: "label", label: "Change", width: 230, render: (row) => <span title={row.label}>{row.label}</span>, sortValue: (row) => row.label },
+		{ id: "label", label: "Change", width: 260, render: (row) => <span title={row.label}>{row.label}</span>, sortValue: (row) => row.label },
 		{
 			id: "outcome",
 			label: "Result",
@@ -58,7 +58,7 @@ export const BulkRunResultView = <TArgs,>({ result }: BulkRunResultViewProps<TAr
 			),
 			sortValue: (row) => row.kind,
 		},
-		{ id: "message", label: "Detail", width: 260, render: (row) => <span title={row.message}>{row.message}</span>, sortValue: (row) => row.message },
+		{ id: "message", label: "Detail", width: 270, render: (row) => <span title={row.message}>{row.message}</span>, sortValue: (row) => row.message },
 	];
 	return (
 		<FormStack>

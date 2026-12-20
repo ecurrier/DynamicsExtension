@@ -2,12 +2,12 @@ import { queryOptions, useQuery } from "@tanstack/react-query";
 import { useCallback, useMemo } from "react";
 
 import { type ConnectionTarget } from "@/shared/connections";
-import { describeError, originOf } from "@/shared/lib";
+import { describeError } from "@/shared/lib";
 import { registrationSolutionsItem, useStorageItem, useStorageUpdate } from "@/shared/storage";
-import { useSessionStore } from "@/shared/stores";
 import { type RegistrationSolution } from "@/shared/types";
 
 import { type PluginRegistrationGateway, usePluginRegistrationGateway } from "./usePluginRegistrationGateway";
+import { useRegistrationOrigin } from "./useRegistrationOrigin";
 import { chosenSolution, DEFAULT_REGISTRATION_SOLUTION, storedSolution, withSolutionChoice } from "../lib";
 
 const SOLUTIONS_STALE_TIME = 5 * 60_000;
@@ -36,8 +36,7 @@ export const registrationSolutionsQuery = (gateway: PluginRegistrationGateway) =
 
 export const useRegistrationSolution = (connection: ConnectionTarget): RegistrationSolutionChoice => {
 	const gateway = usePluginRegistrationGateway(connection);
-	const tabUrl = useSessionStore((state) => state.tabUrl);
-	const origin = gateway.mode === "environment" ? originOf(gateway.environment?.modelDrivenAppUrl.trim()) : originOf(tabUrl);
+	const origin = useRegistrationOrigin(gateway);
 	const choices = useStorageItem(registrationSolutionsItem);
 	const { mutate } = useStorageUpdate(registrationSolutionsItem);
 	const solutions = useQuery(registrationSolutionsQuery(gateway));

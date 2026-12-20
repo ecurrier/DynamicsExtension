@@ -107,6 +107,30 @@ describe("pluginRegistrationGateway", () => {
 		]);
 	});
 
+	it("gives the uploads and the deletes of a Package and an Assembly more time, on both Connections", async () => {
+		mocks.invoke.mockClear();
+		const page = createGateway(pluginRegistrationGateway, { kind: "page", tabId: 4, ready: true });
+		const update = { id: STEP, content: "UEsDBA==" };
+		await page.ops.updatePackage(update);
+		await page.ops.updateAssembly(update);
+		await page.ops.deletePackage({ id: STEP });
+		await page.ops.deleteAssembly({ id: STEP });
+		await page.ops.deletePluginType({ id: STEP });
+		expect(mocks.invoke.mock.calls).toEqual([
+			[4, "pluginRegistration.updatePackage", update, { timeoutMs: 180_000 }],
+			[4, "pluginRegistration.updateAssembly", update, { timeoutMs: 180_000 }],
+			[4, "pluginRegistration.deletePackage", { id: STEP }, { timeoutMs: 120_000 }],
+			[4, "pluginRegistration.deleteAssembly", { id: STEP }, { timeoutMs: 120_000 }],
+			[4, "pluginRegistration.deletePluginType", { id: STEP }, { timeoutMs: undefined }],
+		]);
+		const { http, calls } = createFakeHttp();
+		fake.http = http;
+		const gateway = createGateway(pluginRegistrationGateway, { kind: "environment", environment });
+		await gateway.ops.updateAssembly(update);
+		expect(mocks.getEnvironmentHttp).toHaveBeenLastCalledWith(environment, { timeoutMs: 180_000 });
+		expect(calls.map((call) => `${call.method} ${call.path}`)).toEqual([`PATCH pluginassemblies(${STEP})`]);
+	});
+
 	it("sends the writes of an Image to the page, and over the Environment's own http", async () => {
 		mocks.invoke.mockClear();
 		const create = { stepId: STEP, type: "PreImage" as const, entityAlias: "Before", columns: ["name"], messagePropertyName: "Target" };

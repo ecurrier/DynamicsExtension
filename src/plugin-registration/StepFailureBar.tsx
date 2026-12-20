@@ -4,7 +4,7 @@ import { type StepModalFailure } from "./lib";
 import { useStepDialogStyles } from "./stepDialogStyles";
 
 interface StepFailureBarProps {
-	failure: StepModalFailure;
+	failure: Pick<StepModalFailure, "title" | "summary" | "message">;
 }
 
 export const StepFailureBar = ({ failure }: StepFailureBarProps) => {

@@ -10,12 +10,23 @@ import { registrationGroupingItem, useStorageItem, useStorageMutation } from "@/
 import { type PluginRegistrationLaunch, type RegistrationGrouping } from "@/shared/types";
 
 import { type RegistrationActions, RegistrationActionsContext } from "./actions";
-import { usePluginRegistrationGateway, useRegistration, useRegistrationSolution, useStepModal, useStepState, useTableNames } from "./hooks";
+import {
+	useNewBuildRefresh,
+	usePluginRegistrationGateway,
+	useRegistration,
+	useRegistrationSolution,
+	useStepModal,
+	useStepState,
+	useTableNames,
+	useUnregister,
+	useUpdate,
+} from "./hooks";
 import { toGrouping } from "./lib";
 import { PluginRegistrationHeader } from "./PluginRegistrationHeader";
 import { RegistrationBody } from "./RegistrationBody";
 import { StepDialog } from "./StepDialog";
 import { createPluginRegistrationStore, PluginRegistrationStoreContext, usePluginRegistration } from "./store";
+import { UpdateDialog } from "./UpdateDialog";
 import { connectionFor, type PluginRegistrationBootstrapStatus } from "./usePluginRegistrationBootstrap";
 
 const COLUMN_WIDTH = "920px";
@@ -69,12 +80,17 @@ const PluginRegistrationWorkspace = ({ hosted }: PluginRegistrationWorkspaceProp
 	const stepStateRun = usePluginRegistration((state) => state.stepStateRun);
 	const closeStepStateRun = usePluginRegistration((state) => state.closeStepStateRun);
 	const { toggleStep, setGroupStepState, execute, onFinished } = useStepState(gateway);
+	const unregisterRun = usePluginRegistration((state) => state.unregisterRun);
+	const closeUnregisterRun = usePluginRegistration((state) => state.closeUnregisterRun);
+	const { openUpdate, runUpdate, returnFromUpdate } = useUpdate(gateway);
+	const { openUnregister, executeUnregister, onUnregistered, returnFromUnregister } = useUnregister(gateway);
 	const solution = useRegistrationSolution(connection);
 	const { openStep, openRegisterStep, duplicateStep, returnFocus, saveStep, deleteStep, registerStep } = useStepModal(gateway, solution.solution.uniqueName);
 	const actions = useMemo<RegistrationActions>(
-		() => ({ toggleStep, setGroupStepState, openStep, openRegisterStep }),
-		[toggleStep, setGroupStepState, openStep, openRegisterStep]
+		() => ({ toggleStep, setGroupStepState, openStep, openRegisterStep, openUpdate, openUnregister }),
+		[toggleStep, setGroupStepState, openStep, openRegisterStep, openUpdate, openUnregister]
 	);
+	useNewBuildRefresh();
 	const environmentMissing = connection.kind === "environment" && !environmentsLoading && !byId[connection.environmentId];
 
 	const onReload = () => {
@@ -126,6 +142,17 @@ const PluginRegistrationWorkspace = ({ hosted }: PluginRegistrationWorkspaceProp
 				onFinished={onFinished}
 				onClose={closeStepStateRun}
 			/>
+			<BulkRunDialog
+				plan={unregisterRun?.plan ?? null}
+				summary={unregisterRun?.summary}
+				confirmLabel={unregisterRun?.confirmLabel}
+				concurrency={1}
+				execute={executeUnregister}
+				onFinished={onUnregistered}
+				onClose={closeUnregisterRun}
+				onClosed={returnFromUnregister}
+			/>
+			<UpdateDialog gateway={gateway} onUpdate={runUpdate} onClosed={returnFromUpdate} />
 			<StepDialog
 				gateway={gateway}
 				registration={registration.data}

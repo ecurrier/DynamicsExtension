@@ -23,9 +23,22 @@ export const pluginRegistrationGateway = defineGateway({
 		"listSolutions",
 		"getStepSolutions",
 		"addStepToSolution",
+		"updatePackage",
+		"updateAssembly",
+		"deletePackage",
+		"deleteAssembly",
+		"deletePluginType",
 	],
 	factory: pluginRegistrationOperations,
-	timeouts: { getRegistration: 90_000, setStepState: 120_000, listMessages: 90_000 },
+	timeouts: {
+		getRegistration: 90_000,
+		setStepState: 120_000,
+		listMessages: 90_000,
+		updatePackage: 180_000,
+		updateAssembly: 180_000,
+		deletePackage: 120_000,
+		deleteAssembly: 120_000,
+	},
 });
 
 export const usePluginRegistrationGateway = (connection: ConnectionTarget) => useGateway(pluginRegistrationGateway, connection);

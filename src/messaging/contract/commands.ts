@@ -6,6 +6,7 @@ import {
 	type AttributeSearchRequest,
 	type AuditDetail,
 	type AuditDetailRequest,
+	type BuildUpdate,
 	type BusinessUnit,
 	type ClearEnvironmentVariableValueRequest,
 	type CodegenChoice,
@@ -82,6 +83,7 @@ import {
 	type SolutionLayerRequest,
 	type SolutionLayers,
 	type StepCreate,
+	type StepDeletion,
 	type StepMessage,
 	type StepSolution,
 	type StepSolutionAddition,
@@ -186,7 +188,7 @@ export interface CommandMap {
 	"pluginRegistration.setStepState": { args: StepStateChange; result: StepStateResult; kind: "mutation" };
 	"pluginRegistration.createStep": { args: StepCreate; result: { id: string }; kind: "mutation" };
 	"pluginRegistration.updateStep": { args: StepUpdate; result: void; kind: "mutation" };
-	"pluginRegistration.deleteStep": { args: { id: string }; result: void; kind: "mutation" };
+	"pluginRegistration.deleteStep": { args: { id: string }; result: StepDeletion; kind: "mutation" };
 	"pluginRegistration.createSecureConfiguration": { args: SecureConfigurationCreate; result: { id: string }; kind: "mutation" };
 	"pluginRegistration.updateSecureConfiguration": { args: SecureConfigurationUpdate; result: void; kind: "mutation" };
 	"pluginRegistration.deleteSecureConfiguration": { args: SecureConfigurationRemoval; result: void; kind: "mutation" };
@@ -199,6 +201,11 @@ export interface CommandMap {
 	"pluginRegistration.listSolutions": { args: void; result: RegistrationSolution[]; kind: "query" };
 	"pluginRegistration.getStepSolutions": { args: { id: string }; result: StepSolution[]; kind: "query" };
 	"pluginRegistration.addStepToSolution": { args: StepSolutionAddition; result: void; kind: "mutation" };
+	"pluginRegistration.updatePackage": { args: BuildUpdate; result: void; kind: "mutation" };
+	"pluginRegistration.updateAssembly": { args: BuildUpdate; result: void; kind: "mutation" };
+	"pluginRegistration.deletePackage": { args: { id: string }; result: void; kind: "mutation" };
+	"pluginRegistration.deleteAssembly": { args: { id: string }; result: void; kind: "mutation" };
+	"pluginRegistration.deletePluginType": { args: { id: string }; result: void; kind: "mutation" };
 	"transport.listEntities": { args: void; result: EntitySummary[]; kind: "query" };
 	"transport.listViews": { args: { entityLogicalName: string }; result: SavedView[]; kind: "query" };
 	"transport.getEntityMetadata": { args: { logicalName: string }; result: TransportEntityMetadata; kind: "query" };

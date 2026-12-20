@@ -7,6 +7,13 @@ export interface BulkRunItem<TArgs = unknown> {
 	args: TArgs;
 }
 
+export interface BulkRunNote {
+	kind: Exclude<BulkRunOutcomeKind, "failed">;
+	message: string;
+}
+
+export type BulkRunExecute<TArgs = unknown> = (item: BulkRunItem<TArgs>) => Promise<BulkRunNote | void>;
+
 export interface BulkRunPlan<TArgs = unknown> {
 	title: string;
 	action: string;

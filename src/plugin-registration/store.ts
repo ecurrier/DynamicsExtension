@@ -24,6 +24,9 @@ import {
 	type StepModal,
 	type StepReveal,
 	type StepStateRun,
+	type UnregisterRun,
+	type UpdateModal,
+	type UpdateTarget,
 	withSavedImages,
 	withStepDetails,
 } from "./lib";
@@ -31,6 +34,8 @@ import {
 export type StepModalPatch = Partial<Pick<StepModal, "busy" | "failure" | "wrote" | "secureConfiguration">>;
 
 export type RegisterModalPatch = Partial<Pick<RegisterModal, "busy" | "failure">>;
+
+export type UpdateModalPatch = Partial<Pick<UpdateModal, "busy" | "failure">>;
 
 export type StepRegisteredInPart = Extract<StepRegisterOutcome, { state: "registeredInPart" }>;
 
@@ -45,6 +50,8 @@ export interface PluginRegistrationState {
 	stepStateRun: StepStateRun | null;
 	stepModal: StepModal | null;
 	registerModal: RegisterModal | null;
+	updateModal: UpdateModal | null;
+	unregisterRun: UnregisterRun | null;
 	setConnection: (connection: ConnectionTarget) => void;
 	setGrouping: (grouping: RegistrationGrouping) => void;
 	setSearch: (search: string) => void;
@@ -67,6 +74,11 @@ export interface PluginRegistrationState {
 	changeRegisterDraft: (visit: number, change: StepDraftChange) => void;
 	patchRegisterModal: (visit: number, patch: RegisterModalPatch) => void;
 	continueInStepModal: (visit: number, outcome: StepRegisteredInPart) => number | null;
+	openUpdateModal: (target: UpdateTarget) => number;
+	closeUpdateModal: (visit?: number) => void;
+	patchUpdateModal: (visit: number, patch: UpdateModalPatch) => void;
+	openUnregisterRun: (run: UnregisterRun) => void;
+	closeUnregisterRun: () => void;
 }
 
 export interface PluginRegistrationInit {
@@ -111,6 +123,8 @@ export const createPluginRegistrationStore = ({ connection, grouping }: PluginRe
 		stepStateRun: null,
 		stepModal: null,
 		registerModal: null,
+		updateModal: null,
+		unregisterRun: null,
 		setConnection: (next) =>
 			set({
 				connection: next,
@@ -120,6 +134,8 @@ export const createPluginRegistrationStore = ({ connection, grouping }: PluginRe
 				stepStateRun: null,
 				stepModal: null,
 				registerModal: null,
+				updateModal: null,
+				unregisterRun: null,
 			}),
 		setGrouping: (next) => set({ grouping: next }),
 		setSearch: (search) => set({ search, closedWhileNarrowed: NOTHING }),
@@ -169,6 +185,15 @@ export const createPluginRegistrationStore = ({ connection, grouping }: PluginRe
 			set({ registerModal: null, stepModal: registeredStepModal({ visit: visits, draft: current.draft, outcome }) });
 			return visits;
 		},
+		openUpdateModal: (target) => {
+			visits += 1;
+			set({ updateModal: { visit: visits, target, busy: null, failure: null } });
+			return visits;
+		},
+		closeUpdateModal: (visit) => set((state) => (visit === undefined || state.updateModal?.visit === visit ? { updateModal: null } : {})),
+		patchUpdateModal: (visit, patch) => set((state) => (state.updateModal?.visit === visit ? { updateModal: { ...state.updateModal, ...patch } } : {})),
+		openUnregisterRun: (run) => set({ unregisterRun: run }),
+		closeUnregisterRun: () => set({ unregisterRun: null }),
 	}));
 };
 

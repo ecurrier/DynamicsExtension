@@ -1001,3 +1001,112 @@ describe("the harness stub and route for registering a step", () => {
 		await expect(overRoutes.createStep({ ...step, messageId: missing })).rejects.toThrow("Does Not Exist");
 	});
 });
+
+describe("the harness stubs and routes for updating and unregistering", () => {
+	const CLASSIC_TYPE = "00000000-0000-4000-8000-000000004208";
+	const PACKAGED_TYPE = "00000000-0000-4000-8000-000000004200";
+	const PACKAGED_ASSEMBLY = "00000000-0000-4000-8000-000000004100";
+	const CLASSIC_STEPS = ["00000000-0000-4000-8000-000000004009", "00000000-0000-4000-8000-000000004010"];
+	const SECURED_STEP = "00000000-0000-4000-8000-000000004005";
+	const REQUEST_LINE = /^\[harness\] (DELETE|package upload|assembly upload)/;
+
+	const pair = (search = "") => {
+		const stubs = loadHarnessShim({ search });
+		const routes = loadHarnessShim({ search });
+		const overRoutes = pluginRegistrationOperations(createDataverseHttp({ origin: "https://contoso-dev.crm.dynamics.com", fetchImpl: routes.fetch }));
+		const registrations = () => Promise.all([stubs.invoke("pluginRegistration.getRegistration", undefined), overRoutes.getRegistration()]);
+		const sameRegistration = async () => {
+			const [stubbed, fetched] = await registrations();
+			expect(fetched).toEqual(stubbed);
+			return fetched;
+		};
+		const sameRequests = () => {
+			const requests = (shim: typeof stubs) => shim.logs.filter((line) => REQUEST_LINE.test(line));
+			expect(requests(routes)).toEqual(requests(stubs));
+			return requests(routes);
+		};
+		return { stubs, overRoutes, registrations, sameRegistration, sameRequests };
+	};
+
+	it("updates a Package and a classic Assembly the same way, and moves the modified time", async () => {
+		const { stubs, overRoutes, registrations, sameRequests } = pair();
+		const before = await overRoutes.getRegistration();
+		const pkg = { id: CONTOSO_PACKAGE, content: "UEsDBA==" };
+		const assembly = { id: CLASSIC_ASSEMBLY, content: "TVqQ" };
+		await stubs.invoke("pluginRegistration.updatePackage", pkg);
+		await overRoutes.updatePackage(pkg);
+		await stubs.invoke("pluginRegistration.updateAssembly", assembly);
+		await overRoutes.updateAssembly(assembly);
+		expect(sameRequests()).toEqual(["[harness] package upload Contoso.Plugins 8", "[harness] assembly upload Contoso.Workflows 4"]);
+		for (const after of await registrations()) {
+			const modified = (parts: { id: string; modifiedOn: string | null }[], id: string) =>
+				Date.parse(parts.find((part) => part.id === id)?.modifiedOn ?? "");
+			expect(modified(after.packages, CONTOSO_PACKAGE)).toBeGreaterThan(modified(before.packages, CONTOSO_PACKAGE));
+			expect(modified(after.assemblies, CLASSIC_ASSEMBLY)).toBeGreaterThan(modified(before.assemblies, CLASSIC_ASSEMBLY));
+		}
+	});
+
+	it("refuses the update of the Package or Assembly named by the parameter, and no other", async () => {
+		const { stubs, overRoutes, sameRegistration } = pair("?registrationFailUpdate=4300,4101");
+		const pkg = { id: CONTOSO_PACKAGE, content: "UEsDBA==" };
+		const assembly = { id: CLASSIC_ASSEMBLY, content: "TVqQ" };
+		await expect(stubs.invoke("pluginRegistration.updatePackage", pkg)).rejects.toThrow("drops a Plug-in Type");
+		await expect(overRoutes.updatePackage(pkg)).rejects.toThrow("drops a Plug-in Type");
+		await expect(stubs.invoke("pluginRegistration.updateAssembly", assembly)).rejects.toThrow("drops a Plug-in Type");
+		await expect(overRoutes.updateAssembly(assembly)).rejects.toThrow("drops a Plug-in Type");
+		await sameRegistration();
+		await expect(overRoutes.updatePackage({ id: FABRIKAM_PACKAGE, content: "UEsDBA==" })).resolves.toBeUndefined();
+	});
+
+	it("deletes the steps of a Plug-in Type, then the Plug-in Type, then its Assembly", async () => {
+		const { stubs, overRoutes, sameRegistration, sameRequests } = pair();
+		for (const id of CLASSIC_STEPS) {
+			await expect(stubs.invoke("pluginRegistration.deleteStep", { id })).resolves.toEqual({ secureConfigurationFailure: null });
+			await expect(overRoutes.deleteStep({ id })).resolves.toEqual({ secureConfigurationFailure: null });
+		}
+		await stubs.invoke("pluginRegistration.deletePluginType", { id: CLASSIC_TYPE });
+		await overRoutes.deletePluginType({ id: CLASSIC_TYPE });
+		expect((await sameRegistration()).pluginTypes.map((type) => type.id)).not.toContain(CLASSIC_TYPE);
+		await stubs.invoke("pluginRegistration.deleteAssembly", { id: CLASSIC_ASSEMBLY });
+		await overRoutes.deleteAssembly({ id: CLASSIC_ASSEMBLY });
+		const { assemblies, pluginTypes } = await sameRegistration();
+		expect(assemblies).toHaveLength(2);
+		expect(pluginTypes).toHaveLength(7);
+		expect(sameRequests()).toEqual([
+			...CLASSIC_STEPS.map((id) => `[harness] DELETE sdkmessageprocessingsteps(${id})`),
+			`[harness] DELETE plugintypes(${CLASSIC_TYPE})`,
+			`[harness] DELETE pluginassemblies(${CLASSIC_ASSEMBLY})`,
+		]);
+	});
+
+	it("takes the Assemblies, Plug-in Types and steps with a Package", async () => {
+		const { stubs, overRoutes, sameRegistration } = pair();
+		await stubs.invoke("pluginRegistration.deletePackage", { id: CONTOSO_PACKAGE });
+		await overRoutes.deletePackage({ id: CONTOSO_PACKAGE });
+		const { packages, assemblies, pluginTypes, steps } = await sameRegistration();
+		expect([packages.length, assemblies.length, pluginTypes.length, steps.length]).toEqual([1, 2, 3, 5]);
+		await expect(overRoutes.deletePackage({ id: CONTOSO_PACKAGE })).rejects.toThrow();
+		await expect(stubs.invoke("pluginRegistration.deletePackage", { id: CONTOSO_PACKAGE })).rejects.toThrow("Does Not Exist");
+	});
+
+	it("refuses to delete a part of a Package by itself, and the parent named by the parameter", async () => {
+		const { stubs, overRoutes, sameRegistration } = pair("?registrationFailDelete=4300");
+		await expect(stubs.invoke("pluginRegistration.deletePluginType", { id: PACKAGED_TYPE })).rejects.toThrow("part of a package");
+		await expect(overRoutes.deletePluginType({ id: PACKAGED_TYPE })).rejects.toThrow("part of a package");
+		await expect(stubs.invoke("pluginRegistration.deleteAssembly", { id: PACKAGED_ASSEMBLY })).rejects.toThrow("part of a package");
+		await expect(overRoutes.deleteAssembly({ id: PACKAGED_ASSEMBLY })).rejects.toThrow("part of a package");
+		await expect(stubs.invoke("pluginRegistration.deletePackage", { id: CONTOSO_PACKAGE })).rejects.toThrow("cannot be deleted");
+		await expect(overRoutes.deletePackage({ id: CONTOSO_PACKAGE })).rejects.toThrow("cannot be deleted");
+		expect((await sameRegistration()).packages).toHaveLength(2);
+	});
+
+	it("says that a secure configuration stays when the platform refuses to delete it", async () => {
+		const { stubs, overRoutes, sameRegistration, sameRequests } = pair("?registrationFailCreate=cleanup");
+		const stubbed = await stubs.invoke("pluginRegistration.deleteStep", { id: SECURED_STEP });
+		const fetched = await overRoutes.deleteStep({ id: SECURED_STEP });
+		expect(fetched).toEqual(stubbed);
+		expect(fetched.secureConfigurationFailure).toContain("prvDeleteSdkMessageProcessingStepSecureConfig");
+		expect((await sameRegistration()).steps).toHaveLength(13);
+		expect(sameRequests()).toHaveLength(2);
+	});
+});

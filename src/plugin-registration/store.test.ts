@@ -372,3 +372,33 @@ describe("the Plug-in Registration store, the register modal", () => {
 		expect(store.getState().stepModal?.draft.images).toEqual([{ ...added, messagePropertyName: "Target" }]);
 	});
 });
+
+describe("the Update modal and the unregister run in the store", () => {
+	const target = { kind: "package" as const, id: "p1", name: "Contoso.Plugins", uniqueName: "", version: "1.4.0", isManaged: false, modifiedOn: null };
+	const run = { plan: { title: "Unregister", action: "Unregister", items: [] }, summary: "", confirmLabel: "Unregister" };
+
+	it("opens on the target, and ignores the writes of a visit that is over", () => {
+		const store = create();
+		const earlier = store.getState().openUpdateModal(target);
+		const visit = store.getState().openUpdateModal(target);
+		store.getState().patchUpdateModal(earlier, { busy: "uploading" });
+		store.getState().closeUpdateModal(earlier);
+		expect(store.getState().updateModal).toEqual({ visit, target, busy: null, failure: null });
+		store.getState().patchUpdateModal(visit, { busy: "encoding" });
+		expect(store.getState().updateModal?.busy).toBe("encoding");
+		store.getState().closeUpdateModal(visit);
+		expect(store.getState().updateModal).toBeNull();
+	});
+
+	it("closes both on another Connection and keeps the list's expansion otherwise", () => {
+		const store = create();
+		store.getState().setOpen("package:p1", true);
+		store.getState().openUpdateModal(target);
+		store.getState().openUnregisterRun(run);
+		store.getState().closeUpdateModal();
+		expect([...store.getState().expanded]).toEqual(["package:p1"]);
+		store.getState().openUpdateModal(target);
+		store.getState().setConnection(ENVIRONMENT);
+		expect(store.getState()).toMatchObject({ updateModal: null, unregisterRun: null });
+	});
+});

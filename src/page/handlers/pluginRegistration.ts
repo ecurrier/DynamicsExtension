@@ -27,4 +27,9 @@ export const pluginRegistrationHandlers = defineHandlers({
 	"pluginRegistration.listSolutions": () => runOperation(() => operations().listSolutions()),
 	"pluginRegistration.getStepSolutions": (request) => runOperation(() => operations().getStepSolutions(request)),
 	"pluginRegistration.addStepToSolution": (request) => runOperation(() => operations().addStepToSolution(request)),
+	"pluginRegistration.updatePackage": (update) => runOperation(() => operations().updatePackage(update)),
+	"pluginRegistration.updateAssembly": (update) => runOperation(() => operations().updateAssembly(update)),
+	"pluginRegistration.deletePackage": (request) => runOperation(() => operations().deletePackage(request)),
+	"pluginRegistration.deleteAssembly": (request) => runOperation(() => operations().deleteAssembly(request)),
+	"pluginRegistration.deletePluginType": (request) => runOperation(() => operations().deletePluginType(request)),
 });

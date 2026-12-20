@@ -27,6 +27,20 @@ describe("runBulkPlan", () => {
 		expect(result.outcomes[1]?.message).toBe("item 1 refused");
 	});
 
+	it("keeps the note of an item that was applied with a remark, or that did not run", async () => {
+		const result = await runBulkPlan(plan(3), async (item) => {
+			if (item.args.n === 1) {
+				return { kind: "succeeded", message: "applied, with a remark" };
+			}
+			return item.args.n === 2 ? { kind: "skipped", message: "not attempted" } : undefined;
+		});
+		expect(result.outcomes).toEqual([
+			{ id: "0", kind: "succeeded", message: null },
+			{ id: "1", kind: "succeeded", message: "applied, with a remark" },
+			{ id: "2", kind: "skipped", message: "not attempted" },
+		]);
+	});
+
 	it("never rejects, even when every item throws", async () => {
 		const result = await runBulkPlan(plan(3), async () => {
 			throw new Error("nope");

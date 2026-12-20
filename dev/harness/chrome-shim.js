@@ -248,6 +248,8 @@
 		const variant = queryVariantOf(url);
 		console.log("[harness] dataverse", method, path.slice(0, 80));
 		await new Promise((r) => setTimeout(r, 150));
+		const refusalResponse = (refusal) =>
+			refusal ? jsonResponse({ error: { code: "0x80040203", message: refusal.message } }, refusal.status) : new Response(null, { status: 204 });
 		if (path.startsWith("WhoAmI")) {
 			return jsonResponse({ UserId: guid(999), BusinessUnitId: guid(101), OrganizationId: guid(1) });
 		}
@@ -281,9 +283,11 @@
 				return jsonResponse({ error: { message: "Not found" } }, 404);
 			}
 			if (method === "PATCH") {
-				const body = JSON.parse(init?.body ?? "{}");
-				recordUpload(pkg, String(body.content ?? "").length);
-				return new Response(null, { status: 204 });
+				return refusalResponse(uploadSeededBuild(pkg, String(JSON.parse(init?.body ?? "{}").content ?? "").length));
+			}
+			if (method === "DELETE") {
+				logWrite("DELETE", path);
+				return refusalResponse(deleteSeededParent("package", pkg.id));
 			}
 			return jsonResponse(toPackageRecord(pkg));
 		}
@@ -292,6 +296,10 @@
 		}
 		if (path.startsWith("plugintypes(")) {
 			const type = pluginTypes.find((candidate) => path.includes(candidate.id));
+			if (type && method === "DELETE") {
+				logWrite("DELETE", path);
+				return refusalResponse(deleteSeededParent("pluginType", type.id));
+			}
 			return type ? jsonResponse(toPluginTypeRecord(type)) : jsonResponse({ error: { message: "Not found" } }, 404);
 		}
 		const layerRequest = path.match(/^msdyn_componentlayers\?.*msdyn_solutioncomponentname eq '(PluginPackage|PluginAssembly|SDKMessageProcessingStep)'/);
@@ -302,8 +310,6 @@
 		if (path.startsWith("sdkmessageprocessingsteps?")) {
 			return jsonResponse({ value: stepRecords(!path.includes("ishidden/Value eq false")) });
 		}
-		const refusalResponse = (refusal) =>
-			refusal ? jsonResponse({ error: { code: "0x80040203", message: refusal.message } }, refusal.status) : new Response(null, { status: 204 });
 		if (path === "sdkmessageprocessingsteps" && method === "POST") {
 			const body = JSON.parse(init?.body ?? "{}");
 			logWrite("POST", path, body);
@@ -362,6 +368,7 @@
 			return refusalResponse(patchSeededStep(path.match(/^sdkmessageprocessingsteps\(([0-9a-f-]{36})\)/)?.[1], JSON.parse(init?.body ?? "{}")));
 		}
 		if (path.startsWith("sdkmessageprocessingsteps(") && method === "DELETE") {
+			logWrite("DELETE", path);
 			return refusalResponse(deleteSeededStep(path.match(/^sdkmessageprocessingsteps\(([0-9a-f-]{36})\)/)?.[1]));
 		}
 		if (path.startsWith("sdkmessageprocessingsteps(")) {
@@ -397,6 +404,13 @@
 		}
 		if (path.startsWith("pluginassemblies(")) {
 			const assembly = pluginAssemblies.find((candidate) => path.includes(candidate.id));
+			if (assembly && method === "PATCH") {
+				return refusalResponse(uploadSeededBuild(assembly, String(JSON.parse(init?.body ?? "{}").content ?? "").length));
+			}
+			if (assembly && method === "DELETE") {
+				logWrite("DELETE", path);
+				return refusalResponse(deleteSeededParent("assembly", assembly.id));
+			}
 			return assembly ? jsonResponse(toAssemblyRecord(assembly)) : jsonResponse({ error: { message: "Not found" } }, 404);
 		}
 		const queryMetadata = queryMetadataResponse(path, variant);
@@ -759,6 +773,7 @@
 	const refusedSaves = seededStepsIn("registrationFailSave");
 	const refusedSecureConfigurations = seededStepsIn("registrationFailSecureConfiguration");
 	const refusedDeletes = seededStepsIn("registrationFailDelete");
+	const refusedUpdates = seededStepsIn("registrationFailUpdate");
 	const STEP_CREATE_FAILURE = new URLSearchParams(location.search).get("registrationFailCreate");
 	const STEP_CREATE_REFUSAL = ["1", "cleanup"].includes(STEP_CREATE_FAILURE)
 		? { status: 400, message: "This user cannot register a step on this message. (harness)" }
@@ -917,6 +932,35 @@
 		pluginSteps.splice(pluginSteps.indexOf(step), 1);
 		return null;
 	};
+	const PARENT_ENTITIES = { package: "pluginpackage", assembly: "pluginassembly", pluginType: "plugintype" };
+	const seededParents = { package: pluginPackages, assembly: pluginAssemblies, pluginType: pluginTypes };
+	const removeWhere = (list, matches) => {
+		for (let index = list.length - 1; index >= 0; index -= 1) {
+			if (matches(list[index])) {
+				list.splice(index, 1);
+			}
+		}
+	};
+	const deleteSeededParent = (kind, id) => {
+		const parent = seededParents[kind].find((candidate) => candidate.id === id);
+		if (!parent) {
+			return { status: 404, message: `${PARENT_ENTITIES[kind]} With Id = ${id} Does Not Exist` };
+		}
+		if (refusedDeletes.has(id)) {
+			return { status: 400, message: `${parent.name} is required by another component. It cannot be deleted. (harness)` };
+		}
+		const owner = kind === "assembly" ? parent : kind === "pluginType" ? pluginAssemblyById(parent.assemblyId) : null;
+		if (owner && owner.packageId !== null) {
+			return { status: 400, message: `${parent.name} is part of a package. It cannot be deleted by itself. (harness)` };
+		}
+		removeWhere(seededParents[kind], (candidate) => candidate === parent);
+		if (kind === "package") {
+			removeWhere(pluginAssemblies, (assembly) => assembly.packageId === id);
+		}
+		removeWhere(pluginTypes, (type) => !pluginAssemblyById(type.assemblyId));
+		removeWhere(pluginSteps, (step) => !pluginTypeById(step.pluginTypeId));
+		return null;
+	};
 	const createSecureConfigurationRow = (value) => {
 		createdSecureConfigurations += 1;
 		const row = { id: guid(4610 + createdSecureConfigurations), value, readable: true };
@@ -1024,9 +1068,29 @@
 				})),
 		}));
 	const recordUpload = (pkg, length) => {
-		console.log("[harness] package upload", pkg.name, length);
+		const isPackage = pluginPackages.includes(pkg);
+		console.log(isPackage ? "[harness] package upload" : "[harness] assembly upload", pkg.name, length);
 		pkg.modifiedOn = new Date().toISOString();
-		pkg.modifiedBy = "Harness User";
+		if (isPackage) {
+			pkg.modifiedBy = "Harness User";
+		}
+	};
+	const uploadSeededBuild = (target, length) => {
+		if (refusedUpdates.has(target.id)) {
+			return { status: 400, message: `The build of ${target.name} drops a Plug-in Type that a step uses. Delete the step first. (harness)` };
+		}
+		recordUpload(target, length);
+		return null;
+	};
+	const updateSeededBuild = (kind, args) => {
+		const target = seededParents[kind].find((candidate) => candidate.id === args.id);
+		orThrow(
+			target ? uploadSeededBuild(target, args.content.length) : { status: 404, message: `${PARENT_ENTITIES[kind]} With Id = ${args.id} Does Not Exist` }
+		);
+	};
+	const unregisterSeededParent = (kind, entitySet, id) => {
+		logWrite("DELETE", `${entitySet}(${id})`);
+		orThrow(deleteSeededParent(kind, id));
 	};
 	const toPackageRecord = (pkg) => ({
 		pluginpackageid: pkg.id,
@@ -4059,9 +4123,16 @@
 			const secureConfigurationId = seededStep(args.id)?.secureConfiguration?.id;
 			orThrow(deleteSeededStep(args.id));
 			if (secureConfigurationId) {
-				deleteSecureConfigurationRow(secureConfigurationId);
+				logWrite("DELETE", `sdkmessageprocessingstepsecureconfigs(${secureConfigurationId})`);
 			}
+			const refusal = secureConfigurationId ? deleteSecureConfigurationRow(secureConfigurationId) : null;
+			return { secureConfigurationFailure: refusal ? refusal.message : null };
 		},
+		"pluginRegistration.updatePackage": (args) => updateSeededBuild("package", args),
+		"pluginRegistration.updateAssembly": (args) => updateSeededBuild("assembly", args),
+		"pluginRegistration.deletePackage": (args) => unregisterSeededParent("package", "pluginpackages", args.id),
+		"pluginRegistration.deleteAssembly": (args) => unregisterSeededParent("assembly", "pluginassemblies", args.id),
+		"pluginRegistration.deletePluginType": (args) => unregisterSeededParent("pluginType", "plugintypes", args.id),
 		"pluginRegistration.createSecureConfiguration": (args) => {
 			if (args.stepId === null) {
 				logWrite("POST", "sdkmessageprocessingstepsecureconfigs", { secureconfig: args.value });
