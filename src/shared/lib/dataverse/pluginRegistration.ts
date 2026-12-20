@@ -664,6 +664,10 @@ const requireSolution = (solution: string): string => {
 	return uniqueName;
 };
 
+const ONLY_EXISTING = { "If-Match": "*" };
+
+const patchExisting = (http: DataverseHttp, path: string, body: unknown): Promise<void> => http.request("PATCH", path, body, ONLY_EXISTING);
+
 const solutionHeaders = (solution: string | null | undefined, headers?: Record<string, string>): Record<string, string> | undefined =>
 	withSolution(headers, solution && !isDefaultSolution(solution) ? solution : null);
 
@@ -735,7 +739,7 @@ export const pluginRegistrationOperations = (http: DataverseHttp): PluginRegistr
 		const body = enabled ? STEP_ENABLED : STEP_DISABLED;
 		const failed: StepStateFailure[] = [];
 		for (const group of chunk(stepIds, STATE_CONCURRENCY)) {
-			const results = await Promise.allSettled(group.map((id) => http.patch(`sdkmessageprocessingsteps(${id})`, body)));
+			const results = await Promise.allSettled(group.map((id) => patchExisting(http, `sdkmessageprocessingsteps(${id})`, body)));
 			results.forEach((result, index) => {
 				const id = group[index];
 				if (result.status === "rejected" && id !== undefined) {
@@ -762,7 +766,7 @@ export const pluginRegistrationOperations = (http: DataverseHttp): PluginRegistr
 		const stepId = requireGuid(id, "Step");
 		const payload = toStepPayload(changes);
 		if (Object.keys(payload).length > 0) {
-			await http.patch(`sdkmessageprocessingsteps(${stepId})`, payload);
+			await patchExisting(http, `sdkmessageprocessingsteps(${stepId})`, payload);
 		}
 	},
 	deleteStep: async ({ id }) => {
@@ -788,7 +792,7 @@ export const pluginRegistrationOperations = (http: DataverseHttp): PluginRegistr
 			return { id };
 		}
 		try {
-			await http.patch(`sdkmessageprocessingsteps(${step})`, { [SECURE_CONFIGURATION_BIND]: `/${SECURE_CONFIGURATIONS}(${id})` });
+			await patchExisting(http, `sdkmessageprocessingsteps(${step})`, { [SECURE_CONFIGURATION_BIND]: `/${SECURE_CONFIGURATIONS}(${id})` });
 		} catch (error) {
 			await deleteQuietly(http, `${SECURE_CONFIGURATIONS}(${id})`);
 			throw error;
@@ -796,13 +800,13 @@ export const pluginRegistrationOperations = (http: DataverseHttp): PluginRegistr
 		return { id };
 	},
 	updateSecureConfiguration: async ({ id, value }) => {
-		await http.patch(`${SECURE_CONFIGURATIONS}(${requireGuid(id, "Secure configuration")})`, { secureconfig: value });
+		await patchExisting(http, `${SECURE_CONFIGURATIONS}(${requireGuid(id, "Secure configuration")})`, { secureconfig: value });
 	},
 	deleteSecureConfiguration: async ({ stepId, id }) => {
 		const step = stepId === null ? null : requireGuid(stepId, "Step");
 		const secureConfigurationId = requireGuid(id, "Secure configuration");
 		if (step !== null) {
-			await http.patch(`sdkmessageprocessingsteps(${step})`, { [SECURE_CONFIGURATION_BIND]: null });
+			await patchExisting(http, `sdkmessageprocessingsteps(${step})`, { [SECURE_CONFIGURATION_BIND]: null });
 		}
 		await http.delete(`${SECURE_CONFIGURATIONS}(${secureConfigurationId})`);
 	},
@@ -823,7 +827,7 @@ export const pluginRegistrationOperations = (http: DataverseHttp): PluginRegistr
 		const imageId = requireGuid(id, "Image");
 		const payload = toImagePayload(changes);
 		if (Object.keys(payload).length > 0) {
-			await http.patch(`${IMAGES}(${imageId})`, payload);
+			await patchExisting(http, `${IMAGES}(${imageId})`, payload);
 		}
 	},
 	deleteImage: async ({ id }) => {
@@ -871,10 +875,10 @@ export const pluginRegistrationOperations = (http: DataverseHttp): PluginRegistr
 		return { id };
 	},
 	updatePackage: async ({ id, content }) => {
-		await http.patch(`pluginpackages(${requireGuid(id, "Package")})`, { content: requireContent(content, "Package") });
+		await patchExisting(http, `pluginpackages(${requireGuid(id, "Package")})`, { content: requireContent(content, "Package") });
 	},
 	updateAssembly: async ({ id, content }) => {
-		await http.patch(`pluginassemblies(${requireGuid(id, "Assembly")})`, { content: requireContent(content, "Assembly") });
+		await patchExisting(http, `pluginassemblies(${requireGuid(id, "Assembly")})`, { content: requireContent(content, "Assembly") });
 	},
 	deletePackage: async ({ id }) => {
 		await http.delete(`pluginpackages(${requireGuid(id, "Package")})`);

@@ -33,7 +33,7 @@ import {
 } from "../lib";
 import { usePluginRegistrationStoreApi } from "../store";
 
-const THIS_ENVIRONMENT = "this environment";
+const THIS_ENVIRONMENT = "this Environment";
 
 export const useStepModal = (gateway: PluginRegistrationGateway, solution: string) => {
 	const queryClient = useQueryClient();

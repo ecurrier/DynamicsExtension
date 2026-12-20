@@ -220,8 +220,10 @@ describe("after a Bulk Run", () => {
 });
 
 describe("the text of a single change", () => {
-	it("names the switch after the step", () => {
-		expect(stepSwitchLabel(registration.steps[0]!)).toBe("Enabled, AuditWriter: Update of account");
+	it("names the switch after the step, with the stage and the execution mode", () => {
+		const step = { pluginTypeName: "Contoso.Plugins.AuditWriter", message: "Update", table: "account", stage: 40 };
+		expect(stepSwitchLabel({ ...step, mode: 0 })).toBe("Enabled, AuditWriter: Update of account, PostOperation, Synchronous");
+		expect(stepSwitchLabel({ ...step, mode: 1 })).toBe("Enabled, AuditWriter: Update of account, PostOperation, Asynchronous");
 	});
 
 	it("says what happened", () => {

@@ -2,6 +2,7 @@ import { groupStepIds } from "@/shared/lib/pluginRegistration";
 import { type BulkRunPlan, type BulkRunResult, type Registration, type RegistrationGroup, type RegistrationStep } from "@/shared/types";
 
 import { shortTypeName, stepCaption, stepTrigger } from "./captions";
+import { modeText, stageText } from "./stepForm";
 import { type StepsById } from "./view";
 
 export interface StepStateCounts {
@@ -69,7 +70,8 @@ const leftOutText = (leftOut: number, enabled: boolean): string | null =>
 export const stepRunLabel = (step: Pick<RegistrationStep, "pluginTypeName" | "message" | "table">): string =>
 	`${shortTypeName(step.pluginTypeName)}: ${stepTrigger(step)}`;
 
-export const stepSwitchLabel = (step: Pick<RegistrationStep, "pluginTypeName" | "message" | "table">): string => `Enabled, ${stepRunLabel(step)}`;
+export const stepSwitchLabel = (step: Pick<RegistrationStep, "pluginTypeName" | "message" | "table" | "stage" | "mode">): string =>
+	["Enabled", stepRunLabel(step), stageText(step.stage), modeText(step.mode)].join(", ");
 
 export const stepStateConfirmation = ({
 	steps,

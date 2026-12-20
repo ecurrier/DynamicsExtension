@@ -48,7 +48,7 @@ export const StepItem = memo(({ step, grouping, warnings }: StepItemProps) => {
 				actions={{
 					visible: true,
 					className: styles.actions,
-					children: <Switch checked={step.enabled} disabled={writing} aria-label={stepSwitchLabel(step)} onChange={() => toggleStep(step)} />,
+					children: <Switch checked={step.enabled} aria-disabled={writing} aria-label={stepSwitchLabel(step)} onChange={() => toggleStep(step)} />,
 				}}>
 				{showsExecutionOrder(grouping) ? (
 					<span className={styles.order} title={`Execution order ${step.executionOrder}`}>

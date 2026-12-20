@@ -1,6 +1,7 @@
 import { Button, Dialog, DialogActions, DialogBody, DialogContent, DialogSurface, DialogTitle, makeStyles } from "@fluentui/react-components";
 import { useEffect, useRef, useState } from "react";
 
+import { useReturnFocus } from "@/shared/hooks/useReturnFocus";
 import { bulkRunProgress, retryPlan, runBulkPlan } from "@/shared/lib";
 import { type BulkRunExecute, type BulkRunPlan, type BulkRunProgress, type BulkRunResult } from "@/shared/types";
 
@@ -46,6 +47,7 @@ export const BulkRunDialog = <TArgs,>({
 	const [result, setResult] = useState<BulkRunResult<TArgs> | null>(null);
 	const abort = useRef<AbortController | null>(null);
 	const mainButton = useRef<HTMLButtonElement>(null);
+	const { onFocus, returnFocus } = useReturnFocus();
 
 	useEffect(() => {
 		if (step !== "preview") {
@@ -89,9 +91,16 @@ export const BulkRunDialog = <TArgs,>({
 	return (
 		<Dialog
 			open={plan !== null}
-			surfaceMotion={{ onMotionFinish: (_, data) => (data.direction === "exit" ? onClosed?.() : undefined) }}
+			surfaceMotion={{
+				onMotionFinish: (_, data) => {
+					if (data.direction === "exit") {
+						returnFocus();
+						onClosed?.();
+					}
+				},
+			}}
 			onOpenChange={(_, data) => (data.open ? undefined : close())}>
-			<DialogSurface className={styles.surface}>
+			<DialogSurface className={styles.surface} onFocus={onFocus}>
 				<DialogBody>
 					<DialogTitle>{current?.title ?? "Apply changes"}</DialogTitle>
 					<DialogContent>

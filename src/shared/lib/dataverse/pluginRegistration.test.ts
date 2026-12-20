@@ -420,8 +420,8 @@ describe("pluginRegistrationOperations.setStepState", () => {
 		const result = await pluginRegistrationOperations(http).setStepState({ ids: [`{${STEP_UPDATE.toUpperCase()}}`, STEP_GLOBAL], enabled: false });
 		expect(result).toEqual({ updated: 2, failed: [] });
 		expect(calls).toEqual([
-			{ method: "PATCH", path: `sdkmessageprocessingsteps(${STEP_UPDATE})`, body: { statecode: 1, statuscode: 2 }, headers: undefined },
-			{ method: "PATCH", path: `sdkmessageprocessingsteps(${STEP_GLOBAL})`, body: { statecode: 1, statuscode: 2 }, headers: undefined },
+			{ method: "PATCH", path: `sdkmessageprocessingsteps(${STEP_UPDATE})`, body: { statecode: 1, statuscode: 2 }, headers: { "If-Match": "*" } },
+			{ method: "PATCH", path: `sdkmessageprocessingsteps(${STEP_GLOBAL})`, body: { statecode: 1, statuscode: 2 }, headers: { "If-Match": "*" } },
 		]);
 	});
 
@@ -806,7 +806,7 @@ describe("pluginRegistrationOperations.updateStep", () => {
 	it("sends one PATCH with only the columns that changed", async () => {
 		const { http, calls } = createFakeHttp();
 		await pluginRegistrationOperations(http).updateStep({ id: `{${STEP_UPDATE.toUpperCase()}}`, changes: { stage: 40 } });
-		expect(calls).toEqual([{ method: "PATCH", path: `sdkmessageprocessingsteps(${STEP_UPDATE})`, body: { stage: 40 }, headers: undefined }]);
+		expect(calls).toEqual([{ method: "PATCH", path: `sdkmessageprocessingsteps(${STEP_UPDATE})`, body: { stage: 40 }, headers: { "If-Match": "*" } }]);
 	});
 
 	it("maps every column to its name on the step", async () => {
@@ -971,7 +971,7 @@ describe("pluginRegistrationOperations, the secure configuration of a step", () 
 				method: "PATCH",
 				path: `sdkmessageprocessingsteps(${STEP_UPDATE})`,
 				body: { [BIND]: `/sdkmessageprocessingstepsecureconfigs(${SECURE})` },
-				headers: undefined,
+				headers: { "If-Match": "*" },
 			},
 		]);
 	});
@@ -1006,7 +1006,7 @@ describe("pluginRegistrationOperations, the secure configuration of a step", () 
 		const { http, calls } = createFakeHttp();
 		await pluginRegistrationOperations(http).updateSecureConfiguration({ id: SECURE.toUpperCase(), value: "new secret" });
 		expect(calls).toEqual([
-			{ method: "PATCH", path: `sdkmessageprocessingstepsecureconfigs(${SECURE})`, body: { secureconfig: "new secret" }, headers: undefined },
+			{ method: "PATCH", path: `sdkmessageprocessingstepsecureconfigs(${SECURE})`, body: { secureconfig: "new secret" }, headers: { "If-Match": "*" } },
 		]);
 	});
 
@@ -1014,7 +1014,7 @@ describe("pluginRegistrationOperations, the secure configuration of a step", () 
 		const { http, calls } = createFakeHttp();
 		await pluginRegistrationOperations(http).deleteSecureConfiguration({ stepId: STEP_UPDATE, id: SECURE });
 		expect(calls).toEqual([
-			{ method: "PATCH", path: `sdkmessageprocessingsteps(${STEP_UPDATE})`, body: { [BIND]: null }, headers: undefined },
+			{ method: "PATCH", path: `sdkmessageprocessingsteps(${STEP_UPDATE})`, body: { [BIND]: null }, headers: { "If-Match": "*" } },
 			{ method: "DELETE", path: `sdkmessageprocessingstepsecureconfigs(${SECURE})`, body: undefined, headers: undefined },
 		]);
 	});
@@ -1114,13 +1114,13 @@ describe("pluginRegistrationOperations, the Images of a step", () => {
 		await operations.updateImage({ id: IMAGE_PRE, changes: { type: "PostImage", entityAlias: "After", messagePropertyName: "EntityMoniker" } });
 		await operations.updateImage({ id: IMAGE_PRE, changes: {} });
 		expect(calls).toEqual([
-			{ method: "PATCH", path: `${IMAGES}(${IMAGE_PRE})`, body: { attributes: "name" }, headers: undefined },
-			{ method: "PATCH", path: `${IMAGES}(${IMAGE_PRE})`, body: { attributes: null }, headers: undefined },
+			{ method: "PATCH", path: `${IMAGES}(${IMAGE_PRE})`, body: { attributes: "name" }, headers: { "If-Match": "*" } },
+			{ method: "PATCH", path: `${IMAGES}(${IMAGE_PRE})`, body: { attributes: null }, headers: { "If-Match": "*" } },
 			{
 				method: "PATCH",
 				path: `${IMAGES}(${IMAGE_PRE})`,
 				body: { imagetype: 1, name: "After", entityalias: "After", messagepropertyname: "EntityMoniker" },
-				headers: undefined,
+				headers: { "If-Match": "*" },
 			},
 		]);
 	});
@@ -1293,7 +1293,7 @@ describe("pluginRegistrationOperations, the solution for new registrations", () 
 	it("sends no solution header for a secure configuration, which the platform keeps out of solutions", async () => {
 		const { http, calls } = createFakeHttp({ "POST sdkmessageprocessingstepsecureconfigs": { sdkmessageprocessingstepsecureconfigid: SECURE } });
 		await pluginRegistrationOperations(http).createSecureConfiguration({ stepId: STEP_UPDATE, value: "secret" });
-		expect(calls.map((call) => call.headers)).toEqual([{ Prefer: "return=representation" }, undefined]);
+		expect(calls.map((call) => call.headers)).toEqual([{ Prefer: "return=representation" }, { "If-Match": "*" }]);
 	});
 });
 
@@ -1446,8 +1446,8 @@ describe("pluginRegistrationOperations, updating and unregistering", () => {
 		await operations.updatePackage({ id: `{${PACKAGE.toUpperCase()}}`, content: "UEsDBA==" });
 		await operations.updateAssembly({ id: CLASSIC_ASSEMBLY, content: "TVqQAA==" });
 		expect(calls).toEqual([
-			{ method: "PATCH", path: `pluginpackages(${PACKAGE})`, body: { content: "UEsDBA==" }, headers: undefined },
-			{ method: "PATCH", path: `pluginassemblies(${CLASSIC_ASSEMBLY})`, body: { content: "TVqQAA==" }, headers: undefined },
+			{ method: "PATCH", path: `pluginpackages(${PACKAGE})`, body: { content: "UEsDBA==" }, headers: { "If-Match": "*" } },
+			{ method: "PATCH", path: `pluginassemblies(${CLASSIC_ASSEMBLY})`, body: { content: "TVqQAA==" }, headers: { "If-Match": "*" } },
 		]);
 	});
 

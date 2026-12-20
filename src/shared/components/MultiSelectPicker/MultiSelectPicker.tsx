@@ -48,10 +48,10 @@ export const MultiSelectPicker = ({
 		selected.length > 0 ? (
 			<TagGroup
 				className={compact ? styles.compactTags : undefined}
-				aria-label={compact ? `${label}, selected` : undefined}
+				aria-label={`${label}, selected`}
 				onDismiss={(_, data) => onChange(selected.filter((value) => value !== data.value))}>
 				{selected.map((value) => (
-					<Tag key={value} value={value} dismissible size="small">
+					<Tag key={value} value={value} dismissible dismissIcon={{ role: "img", "aria-label": "Remove" }} size="small">
 						{optionLabel(options, value)}
 					</Tag>
 				))}

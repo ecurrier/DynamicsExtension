@@ -33,7 +33,7 @@ describe("bulkRunSummary", () => {
 	});
 
 	it("uses the singular for one change", () => {
-		expect(bulkRunSummary(result([ok("1")]))).toBe("All 1 change applied.");
+		expect(bulkRunSummary(result([ok("1")]))).toBe("1 change applied.");
 	});
 
 	it("names the failures and points at retry", () => {

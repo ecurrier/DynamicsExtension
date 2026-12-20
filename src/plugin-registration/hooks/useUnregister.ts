@@ -16,7 +16,7 @@ import { type PluginRegistrationGateway } from "./usePluginRegistrationGateway";
 import { focusGroupRow, unregisteredBy, unregisterRun } from "../lib";
 import { usePluginRegistrationStoreApi } from "../store";
 
-const THIS_ENVIRONMENT = "this environment";
+const THIS_ENVIRONMENT = "this Environment";
 
 type Executor = (item: UnregisterItem) => Promise<BulkRunNote | undefined>;
 

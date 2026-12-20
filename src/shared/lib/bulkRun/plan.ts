@@ -16,7 +16,7 @@ export const bulkRunSummary = <TArgs>(result: BulkRunResult<TArgs>): string => {
 		return "Nothing to do.";
 	}
 	if (counts.unfinished === 0) {
-		return `All ${plural(counts.total, "change")} applied.`;
+		return counts.total === 1 ? "1 change applied." : `All ${plural(counts.total, "change")} applied.`;
 	}
 	const parts = [`${counts.succeeded} of ${counts.total} applied`];
 	if (counts.failed > 0) {

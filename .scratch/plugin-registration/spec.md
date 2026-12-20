@@ -1,6 +1,6 @@
 # Plug-in Registration
 
-Status: ready-for-agent (issues 01 to 17 are written; nothing is built)
+Status: ready-for-human (phase 1, issues 01 to 13, is built and passes in the harness; smoke-test-phase-1.md needs a person and a real org; phase 2, issues 14 to 17, is not started)
 Decided: 2026-12-18 and 2026-12-19 (grilling session, four rounds of prototypes)
 
 ## Problem

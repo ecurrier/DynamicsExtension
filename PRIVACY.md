@@ -30,6 +30,7 @@ Kept until you delete it or remove the extension:
 - Service principals you save: name, tenant ID, client ID, client secret, and notes.
 - Form presets, code generation templates, and your preferences.
 - Queries from the Query Builder: the query you are working on, the Fetch XML, connection, time and record count of your last 100 query runs, and the queries you save under a name. The records a query returns are not stored.
+- Plug-in Registration: the solution you chose for new registrations in each environment, how you last grouped the list, and a reference to the last file you used for each package or assembly, so that you can use it again. The content of the file is not stored.
 - The areas of the extension you visited most recently.
 
 Kept only until the browser is closed:

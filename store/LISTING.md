@@ -40,7 +40,7 @@ DO THINGS
 
 • Security — review and change one user's roles, add or remove roles across a set of users in one run, compare two or more roles side by side, and bulk-edit privilege depth across roles and tables.
 
-• Plug-ins — enable and disable steps grouped by assembly and plug-in type, and update a package from a freshly built nupkg.
+• Plug-in Registration — see every package, assembly, step and image by assembly, table or message. Register and edit steps, images and secure configuration, register a new package, update one from a freshly built nupkg, and enable or disable a whole package of steps in one run.
 
 • Environment Variables — review every definition and set or clear its current value.
 

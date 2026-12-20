@@ -154,6 +154,13 @@ describe("MultiSelectPicker", () => {
 		expect(selectedTexts()).toEqual(["ownerid"]);
 	});
 
+	it("names the selected values, and says that a press removes one", () => {
+		render(["name"]);
+		const group = host.querySelector('[aria-label="Filtering columns, selected"]');
+		expect(group?.querySelector("button")?.textContent).toBe("name");
+		expect(group?.querySelector('button [role="img"]')?.getAttribute("aria-label")).toBe("Remove");
+	});
+
 	it("keeps the typed text while nothing is chosen", () => {
 		render();
 		open();

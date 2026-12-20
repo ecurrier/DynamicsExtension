@@ -2,7 +2,7 @@
 
 Browser extension (Manifest V3) with productivity utilities for model-driven apps and Power Pages.
 
-**Do things:** admin shortcuts, Fetch XML and URL generation, a column browser, find-column-on-form, Web API record payloads, code generation from your own Templates (classes and enums for tables and choices), form presets, viewing and editing every column of the open record through the Web API, Fetch XML queries and a Query Builder to write, run and check them and to compare one query's results across several environments, security role management, plug-in step and package management, environment variable management, and record transport between environments.
+**Do things:** admin shortcuts, Fetch XML and URL generation, a column browser, find-column-on-form, Web API record payloads, code generation from your own Templates (classes and enums for tables and choices), form presets, viewing and editing every column of the open record through the Web API, Fetch XML queries and a Query Builder to write, run and check them and to compare one query's results across several environments, security role management, a Plug-in Registration workspace that reads, registers and changes packages, assemblies, steps and images, environment variable management, and record transport between environments.
 
 **Understand things:** read-only investigation tools that answer _why_ the platform is behaving as it is — what automation runs on a table, why a user can or cannot see a record, what changed on a record and when, which solution layer is winning, what depends on a column (including cloud flows), and which scripts and control states are in play on the open form.
 
@@ -57,12 +57,18 @@ A choice Template sees `choice.name`, `choice.displayName`, `choice.identifier`,
 
 ```
 src/
-  entrypoints/      popup, side panel, results viewer page, and the page bundle injected into Dynamics tabs
+  entrypoints/      popup, side panel, background worker, one page per Workspace, and the page bundle injected into Dynamics tabs
   app/              shell, providers, session bootstrap, tab binding
   messaging/        typed command contract, page bridge, popup client and TanStack hooks
   page/             code that runs inside the Dynamics page (Xrm access), no React
+  background/       code that runs in the background worker: impersonation, token requests, alerts, the side panel
   modules/          one folder per module: module.ts registration, areas/, lib/, hooks/
+  workspaces/       how a Workspace is launched, hosted in the pinned window, and linked to from another one
+  plugin-registration/, plugin-traces/, query-builder/, results-viewer/,
+  schema-tools/, security-tools/, data-transporter/
+                    one folder per Workspace: its components, store, hooks/ and lib/
   shared/           components, storage schema and migration, stores, theme, pure helpers
+  test/             builders and fakes that the unit tests share
 ```
 
 ### Adding a module
