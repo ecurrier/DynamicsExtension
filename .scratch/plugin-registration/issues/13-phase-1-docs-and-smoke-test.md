@@ -57,7 +57,7 @@ Every line of "Acceptance > Phase 1" at 1280px or 720px; light and dark (the low
 
 ### Left
 
-- **The browser's own scrollbars are white in dark mode**, in every page of the extension. Nothing sets `color-scheme`. One line in `ThemeProvider` would do it, but it changes every page.
+- **Fixed after this issue: the browser's own scrollbars were white in dark mode**, in every page of the extension. `ThemeProvider` now sets `color-scheme` on the root element, because dialogs, menus and lists are drawn outside its own element.
 - **Fixed in review: every `PATCH` in `pluginRegistrationOperations` now sends `If-Match: *`** (`patchExisting`), as Record Columns and the Data Transporter do. Without it Dataverse can treat a `PATCH` of a row that is gone as a create. Step 18 of the smoke test confirms it.
 - If a filter hides a step as soon as its switch changes ("Only disabled steps"), its row goes and the focus goes with it.
 - A shared dialog shows an empty body while it closes (seen in issue 04).
