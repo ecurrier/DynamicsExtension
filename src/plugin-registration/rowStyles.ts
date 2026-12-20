@@ -62,6 +62,8 @@ export const useRowStyles = makeStyles({
 		fontVariantNumeric: "tabular-nums",
 	},
 	actions: {
+		alignItems: "center",
+		columnGap: tokens.spacingHorizontalXS,
 		flexShrink: 0,
 		paddingRight: 0,
 	},

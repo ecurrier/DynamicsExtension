@@ -112,14 +112,14 @@ export const stepSavePart = (write: StepSaveWrite): string => {
 	}
 };
 
-const partsOf = (writes: readonly StepSaveWrite[]): string[] => [...new Set(writes.map(stepSavePart))];
+export const stepSaveParts = (writes: readonly StepSaveWrite[]): string[] => [...new Set(writes.map(stepSavePart))];
 
 const listed = (parts: readonly string[]): string => {
 	const last = parts[parts.length - 1] ?? "";
 	return parts.length < 2 ? last : `${parts.slice(0, -1).join(", ")} and ${last}`;
 };
 
-const sentence = (parts: readonly string[], ending: string): string => {
+export const partsSentence = (parts: readonly string[], ending: string): string => {
 	const text = `${listed(parts)} ${parts.length === 1 ? "was" : "were"} ${ending}.`;
 	return `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
 };
@@ -131,7 +131,7 @@ export const stepSaveSummary = (outcome: StepSaveOutcome): string | null => {
 	if (outcome.saved.length === 0) {
 		return NOTHING_SAVED;
 	}
-	const saved = partsOf(outcome.saved);
-	const notSaved = partsOf([outcome.failed, ...outcome.notRun]).filter((part) => !saved.includes(part));
-	return notSaved.length === 0 ? sentence(saved, "saved in part") : `${sentence(saved, "saved")} ${sentence(notSaved, "not saved")}`;
+	const saved = stepSaveParts(outcome.saved);
+	const notSaved = stepSaveParts([outcome.failed, ...outcome.notRun]).filter((part) => !saved.includes(part));
+	return notSaved.length === 0 ? partsSentence(saved, "saved in part") : `${partsSentence(saved, "saved")} ${partsSentence(notSaved, "not saved")}`;
 };

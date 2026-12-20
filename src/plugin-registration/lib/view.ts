@@ -63,6 +63,45 @@ export const registrationView = ({
 	return { groups, narrowed, stepCount: groups.reduce((count, group) => count + group.stepCount, 0) };
 };
 
+const groupPathTo = (groups: readonly RegistrationGroup[], stepId: string): string[] | null => {
+	for (const group of groups) {
+		if (group.stepIds.includes(stepId)) {
+			return [group.key];
+		}
+		const beneath = groupPathTo(group.groups, stepId);
+		if (beneath) {
+			return [group.key, ...beneath];
+		}
+	}
+	return null;
+};
+
+export interface StepReveal {
+	groupKeys: string[];
+	widen: boolean;
+}
+
+export const stepReveal = ({
+	registration,
+	grouping,
+	search,
+	filters,
+	stepId,
+}: {
+	registration: Registration;
+	grouping: RegistrationGrouping;
+	search: string;
+	filters: StepFilters;
+	stepId: string;
+}): StepReveal | null => {
+	const groupKeys = groupPathTo(groupRegistration(registration, grouping), stepId);
+	if (!groupKeys) {
+		return null;
+	}
+	const shown = !isNarrowed({ search, filters }) || narrowedSteps({ registration, search, filters }).some((step) => step.id === stepId);
+	return { groupKeys, widen: !shown };
+};
+
 export const groupIsExpandable = (group: RegistrationGroup): boolean => group.groups.length > 0 || group.stepIds.length > 0;
 
 export const stepIsExpandable = (step: Pick<RegistrationStep, "images">): boolean => step.images.length > 0;

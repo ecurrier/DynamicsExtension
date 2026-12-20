@@ -2,6 +2,7 @@ export * from "./usePluginRegistrationGateway";
 export * from "./useRegistration";
 export * from "./useRegistrationSolution";
 export * from "./useRegistrationUsers";
+export * from "./useRevealStep";
 export * from "./useStepFormSources";
 export * from "./useStepLayers";
 export * from "./useStepMessages";

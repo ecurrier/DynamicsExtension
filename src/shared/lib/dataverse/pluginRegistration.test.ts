@@ -1271,3 +1271,145 @@ describe("pluginRegistrationOperations, the solution for new registrations", () 
 		expect(calls.map((call) => call.headers)).toEqual([{ Prefer: "return=representation" }, undefined]);
 	});
 });
+
+describe("pluginRegistrationOperations.createStep", () => {
+	const STEPS = "sdkmessageprocessingsteps";
+	const SOLUTION_HEADER = "MSCRM.SolutionUniqueName";
+	const FILTER = "12121212-1212-4212-8212-121212121212";
+	const MESSAGE = "13131313-1313-4313-8313-131313131313";
+	const created = { [`POST ${STEPS}`]: { sdkmessageprocessingstepid: STEP_UPDATE.toUpperCase() } };
+	const step = {
+		name: "Contoso.Plugins.ValidateCreditLimit: Update of account",
+		pluginTypeId: TYPE_CREDIT.toUpperCase(),
+		messageId: MESSAGE,
+		filterId: FILTER,
+		stage: 20,
+		mode: 0,
+		executionOrder: 1,
+		filteringColumns: [],
+		description: null,
+		runAsUserId: null,
+		asyncAutoDelete: false,
+		unsecureConfiguration: null,
+		secureConfigurationId: null,
+	};
+
+	it("creates the step with one POST that binds the Plug-in Type twice, the message and the filter, for the server only", async () => {
+		const { http, calls } = createFakeHttp(created);
+		expect(await pluginRegistrationOperations(http).createStep(step)).toEqual({ id: STEP_UPDATE });
+		expect(calls).toEqual([
+			{
+				method: "POST",
+				path: STEPS,
+				body: {
+					name: "Contoso.Plugins.ValidateCreditLimit: Update of account",
+					"eventhandler_plugintype@odata.bind": `/plugintypes(${TYPE_CREDIT})`,
+					"plugintypeid@odata.bind": `/plugintypes(${TYPE_CREDIT})`,
+					"sdkmessageid@odata.bind": `/sdkmessages(${MESSAGE})`,
+					"sdkmessagefilterid@odata.bind": `/sdkmessagefilters(${FILTER})`,
+					stage: 20,
+					mode: 0,
+					rank: 1,
+					asyncautodelete: false,
+					supporteddeployment: 0,
+				},
+				headers: { Prefer: "return=representation" },
+			},
+		]);
+	});
+
+	it("sends the filtering Columns, the description, the configuration, the user and the secure configuration only when there are any", async () => {
+		const { http, calls } = createFakeHttp(created);
+		await pluginRegistrationOperations(http).createStep({
+			...step,
+			filterId: null,
+			stage: 40,
+			mode: 1,
+			executionOrder: 7,
+			filteringColumns: ["name", "creditlimit"],
+			description: "Why",
+			runAsUserId: USER,
+			asyncAutoDelete: true,
+			unsecureConfiguration: "{}",
+			secureConfigurationId: SECURE.toUpperCase(),
+		});
+		expect(calls[0]?.body).toEqual({
+			name: "Contoso.Plugins.ValidateCreditLimit: Update of account",
+			"eventhandler_plugintype@odata.bind": `/plugintypes(${TYPE_CREDIT})`,
+			"plugintypeid@odata.bind": `/plugintypes(${TYPE_CREDIT})`,
+			"sdkmessageid@odata.bind": `/sdkmessages(${MESSAGE})`,
+			stage: 40,
+			mode: 1,
+			rank: 7,
+			filteringattributes: "name,creditlimit",
+			description: "Why",
+			"impersonatinguserid@odata.bind": `/systemusers(${USER})`,
+			asyncautodelete: true,
+			configuration: "{}",
+			supporteddeployment: 0,
+			"sdkmessageprocessingstepsecureconfigid@odata.bind": `/sdkmessageprocessingstepsecureconfigs(${SECURE})`,
+		});
+	});
+
+	it("creates the step in the chosen solution with the solution header, and sends none for the Default Solution", async () => {
+		const { http, calls } = createFakeHttp(created);
+		const operations = pluginRegistrationOperations(http);
+		await operations.createStep({ ...step, solution: " ContosoCore " });
+		await operations.createStep({ ...step, solution: "Default" });
+		await operations.createStep({ ...step, solution: null });
+		expect(calls.map((call) => call.headers)).toEqual([
+			{ Prefer: "return=representation", [SOLUTION_HEADER]: "ContosoCore" },
+			{ Prefer: "return=representation" },
+			{ Prefer: "return=representation" },
+		]);
+		expect(calls[0]?.body).not.toHaveProperty("solution");
+	});
+
+	it("fails with the platform's message, and when the platform does not return the new step", async () => {
+		const refusing = createFakeHttp({
+			[`POST ${STEPS}`]: () => {
+				throw new DataverseHttpError(400, "Bad Request", JSON.stringify({ error: { message: "The message does not allow custom steps." } }));
+			},
+		});
+		await expect(pluginRegistrationOperations(refusing.http).createStep(step)).rejects.toThrow("The message does not allow custom steps.");
+		await expect(pluginRegistrationOperations(createFakeHttp().http).createStep(step)).rejects.toThrow("did not return");
+	});
+
+	it("rejects a bad id, Column, number or an empty name before any write", async () => {
+		const { http, calls } = createFakeHttp(created);
+		const operations = pluginRegistrationOperations(http);
+		await expect(operations.createStep({ ...step, pluginTypeId: "nope" })).rejects.toMatchObject({ code: "InvalidArgument" });
+		await expect(operations.createStep({ ...step, messageId: "nope" })).rejects.toMatchObject({ code: "InvalidArgument" });
+		await expect(operations.createStep({ ...step, filterId: "nope" })).rejects.toMatchObject({ code: "InvalidArgument" });
+		await expect(operations.createStep({ ...step, runAsUserId: "nope" })).rejects.toMatchObject({ code: "InvalidArgument" });
+		await expect(operations.createStep({ ...step, secureConfigurationId: "nope" })).rejects.toMatchObject({ code: "InvalidArgument" });
+		await expect(operations.createStep({ ...step, filteringColumns: ["not a column"] })).rejects.toMatchObject({ code: "InvalidArgument" });
+		await expect(operations.createStep({ ...step, executionOrder: 1.5 })).rejects.toMatchObject({ code: "InvalidArgument" });
+		await expect(operations.createStep({ ...step, name: " " })).rejects.toMatchObject({ code: "InvalidArgument" });
+		expect(calls).toEqual([]);
+	});
+});
+
+describe("pluginRegistrationOperations, a secure configuration for a step that does not exist yet", () => {
+	it("creates the row alone when there is no step to link", async () => {
+		const { http, calls } = createFakeHttp({
+			"POST sdkmessageprocessingstepsecureconfigs": { sdkmessageprocessingstepsecureconfigid: SECURE.toUpperCase() },
+		});
+		expect(await pluginRegistrationOperations(http).createSecureConfiguration({ stepId: null, value: "secret" })).toEqual({ id: SECURE });
+		expect(calls).toEqual([
+			{ method: "POST", path: "sdkmessageprocessingstepsecureconfigs", body: { secureconfig: "secret" }, headers: { Prefer: "return=representation" } },
+		]);
+	});
+
+	it("deletes a row that no step uses with one DELETE, and fails with the platform's message", async () => {
+		const { http, calls } = createFakeHttp();
+		await pluginRegistrationOperations(http).deleteSecureConfiguration({ stepId: null, id: SECURE.toUpperCase() });
+		expect(calls).toEqual([{ method: "DELETE", path: `sdkmessageprocessingstepsecureconfigs(${SECURE})`, body: undefined, headers: undefined }]);
+		const refusing = createFakeHttp({
+			"DELETE sdkmessageprocessingstepsecureconfigs": () => {
+				throw new DataverseHttpError(403, "Forbidden", "");
+			},
+		});
+		await expect(pluginRegistrationOperations(refusing.http).deleteSecureConfiguration({ stepId: null, id: SECURE })).rejects.toThrow("403 Forbidden");
+	});
+});

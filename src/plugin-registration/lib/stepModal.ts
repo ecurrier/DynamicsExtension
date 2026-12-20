@@ -1,8 +1,11 @@
 import {
 	isSecureConfigurationWrite,
 	rebaseStepDraft,
+	registeredImages,
+	registeredStep,
 	stepDraftOf,
 	stepImagesToSave,
+	stepRegisterSummary,
 	stepSaveSummary,
 	storedImagesAfter,
 } from "@/shared/lib/pluginRegistration";
@@ -12,6 +15,7 @@ import {
 	type RegistrationStepDetails,
 	type SolutionLayers,
 	type StepDraft,
+	type StepRegisterOutcome,
 	type StepSaveOutcome,
 	type StepSaveWrite,
 	type StepSecureConfiguration,
@@ -39,6 +43,21 @@ export interface StepModal {
 	missing: boolean;
 }
 
+export interface RegisterModal {
+	visit: number;
+	draft: StepDraft;
+	sourceStepId: string | null;
+	secureConfigurationLeftOut: boolean;
+	busy: boolean;
+	failure: StepModalFailure | null;
+}
+
+export interface RegisterModalOpening {
+	draft: StepDraft;
+	sourceStepId?: string | null;
+	secureConfigurationLeftOut?: boolean;
+}
+
 export interface StepNotice {
 	title: string;
 	text: string;
@@ -62,6 +81,11 @@ export const openedStepModal = (visit: number, step: RegistrationStep): StepModa
 	wrote: false,
 	missing: false,
 });
+
+export const openedRegisterModal = (
+	visit: number,
+	{ draft, sourceStepId = null, secureConfigurationLeftOut = false }: RegisterModalOpening
+): RegisterModal => ({ visit, draft, sourceStepId, secureConfigurationLeftOut, busy: false, failure: null });
 
 export const stepOf = ({ secureConfiguration: _secureConfiguration, ...step }: RegistrationStepDetails): RegistrationStep => step;
 
@@ -99,6 +123,9 @@ export const withStep = (registration: Registration, step: RegistrationStep): Re
 	steps: registration.steps.map((candidate) => (candidate.id === step.id ? step : candidate)),
 });
 
+export const withNewStep = (registration: Registration, step: RegistrationStep): Registration =>
+	registration.steps.some((candidate) => candidate.id === step.id) ? withStep(registration, step) : { ...registration, steps: [...registration.steps, step] };
+
 export const withoutStep = (registration: Registration, stepId: string): Registration =>
 	registration.steps.some((step) => step.id === stepId) ? { ...registration, steps: registration.steps.filter((step) => step.id !== stepId) } : registration;
 
@@ -110,6 +137,21 @@ export const STEP_MISSING: StepNotice = {
 	title: "This step is not in the Environment",
 	text: "Another user deleted it, or it is not a Plug-in Step. Close this window. The list is read again.",
 };
+
+export const REGISTER_TITLE = "Register step";
+
+export const registerModalSubtitle = (source: Pick<RegistrationStep, "pluginTypeName" | "message" | "table"> | undefined): string | null =>
+	source ? `A copy of ${shortTypeName(source.pluginTypeName)}: ${stepTrigger(source)}` : null;
+
+export const SECURE_CONFIGURATION_NOT_COPIED = "The secure configuration of the copied step is not copied.";
+
+export const DUPLICATE_BLOCKED = "Save or cancel your changes before you duplicate this step.";
+
+export const REGISTERED_TOAST = "Step registered";
+
+export const REGISTER_FAILURE_TITLE = "The step was not registered";
+
+export const REGISTERED_IN_PART_TITLE = "Not everything was registered";
 
 export const SAVED_TOAST = "Step saved";
 
@@ -125,6 +167,35 @@ export const saveFailure = (outcome: StepSaveOutcome): StepModalFailure => ({
 	message: outcome.message ?? "",
 	inMoreOptions: outcome.failed !== null && isSecureConfigurationWrite(outcome.failed),
 });
+
+export const registerFailure = (outcome: StepRegisterOutcome): StepModalFailure | null => {
+	if (outcome.state === "registered") {
+		return null;
+	}
+	const summary = stepRegisterSummary(outcome);
+	return outcome.state === "notRegistered"
+		? { title: REGISTER_FAILURE_TITLE, summary, message: outcome.message, inMoreOptions: outcome.failed === "secureConfiguration" }
+		: { title: REGISTERED_IN_PART_TITLE, summary, message: outcome.images.message ?? "", inMoreOptions: false };
+};
+
+export const registeredStepModal = ({
+	visit,
+	draft,
+	outcome,
+}: {
+	visit: number;
+	draft: StepDraft;
+	outcome: Extract<StepRegisterOutcome, { state: "registeredInPart" }>;
+}): StepModal => {
+	const { stepId, hasSecureConfiguration, createdImages } = outcome;
+	return {
+		...openedStepModal(visit, registeredStep({ id: stepId, draft, hasSecureConfiguration, createdImages })),
+		draft: { ...draft, images: registeredImages(draft, createdImages), secureConfiguration: { kind: "unchanged" } },
+		busy: "saving",
+		failure: registerFailure(outcome),
+		wrote: true,
+	};
+};
 
 export const deleteFailure = (message: string): StepModalFailure => ({ title: DELETE_FAILURE_TITLE, summary: null, message, inMoreOptions: false });
 

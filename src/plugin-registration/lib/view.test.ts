@@ -19,6 +19,7 @@ import {
 	openKeys,
 	registrationView,
 	stepKey,
+	stepReveal,
 	stepsById,
 } from "./view";
 
@@ -252,5 +253,31 @@ describe("what is open", () => {
 describe("isSearching", () => {
 	it("ignores white space", () => {
 		expect([isSearching(""), isSearching("   "), isSearching(" a ")]).toEqual([false, false, true]);
+	});
+});
+
+describe("stepReveal", () => {
+	const reveal = (stepId: string, parts: Partial<Parameters<typeof stepReveal>[0]> = {}) =>
+		stepReveal({ registration, grouping: "assembly", search: "", filters: NO_STEP_FILTERS, stepId, ...parts });
+
+	it("names the groups above the step in each grouping, outermost first", () => {
+		expect(reveal("s1")).toEqual({ groupKeys: ["package:p1", "pluginType:t1"], widen: false });
+		expect(reveal("s1", { grouping: "table" })).toEqual({ groupKeys: ["table:account", "table:account/message:Update"], widen: false });
+		expect(reveal("s3", { grouping: "message" })).toEqual({ groupKeys: ["message:Update", "message:Update/table:contact"], widen: false });
+	});
+
+	it("keeps a search or a filter that still shows the step", () => {
+		expect(reveal("s1", { search: "credit" })).toEqual({ groupKeys: ["package:p1", "pluginType:t1"], widen: false });
+		expect(reveal("s3", { filters: { ...NO_STEP_FILTERS, hideManaged: true } })?.widen).toBe(false);
+	});
+
+	it("asks to drop a search or a filter that hides the step", () => {
+		expect(reveal("s3", { search: "credit" })).toEqual({ groupKeys: ["package:p1", "pluginType:t2"], widen: true });
+		expect(reveal("s1", { filters: { ...NO_STEP_FILTERS, onlyDisabled: true } })?.widen).toBe(true);
+	});
+
+	it("is null for a step that is not in the Registration", () => {
+		expect(reveal("gone")).toBeNull();
+		expect(reveal("gone", { grouping: "table" })).toBeNull();
 	});
 });

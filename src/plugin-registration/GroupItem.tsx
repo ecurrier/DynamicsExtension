@@ -4,7 +4,7 @@ import { memo } from "react";
 import { TextBadge } from "@/shared/components";
 import { type RegistrationGroup, type RegistrationGrouping } from "@/shared/types";
 
-import { GroupMenu } from "./GroupMenu";
+import { GroupActions } from "./GroupActions";
 import {
 	groupCaption,
 	groupFullName,
@@ -33,13 +33,14 @@ const useStyles = makeStyles({
 interface GroupItemProps {
 	group: RegistrationGroup;
 	top?: boolean;
+	parent?: RegistrationGroup | null;
 	grouping: RegistrationGrouping;
 	steps: StepsById;
 	warnings: WarningsByStep;
 	tableNames: TableNames;
 }
 
-export const GroupItem = memo(({ group, top = false, grouping, steps, warnings, tableNames }: GroupItemProps) => {
+export const GroupItem = memo(({ group, top = false, parent = null, grouping, steps, warnings, tableNames }: GroupItemProps) => {
 	const styles = useStyles();
 	const rowStyles = useRowStyles();
 	const expandable = groupIsExpandable(group);
@@ -54,7 +55,7 @@ export const GroupItem = memo(({ group, top = false, grouping, steps, warnings, 
 			<TreeItemLayout
 				className={mergeClasses(rowStyles.row, rowStyles.groupRow)}
 				main={{ className: rowStyles.main }}
-				actions={{ visible: true, className: rowStyles.actions, children: <GroupMenu group={group} steps={steps} /> }}>
+				actions={{ visible: true, className: rowStyles.actions, children: <GroupActions group={group} parent={parent} steps={steps} /> }}>
 				<Text weight={top ? "semibold" : "regular"} size={top ? 400 : 300} className={rowStyles.name} title={fullName === title ? undefined : fullName}>
 					{title}
 				</Text>
@@ -68,7 +69,7 @@ export const GroupItem = memo(({ group, top = false, grouping, steps, warnings, 
 			{expandable ? (
 				<Tree>
 					{group.groups.map((child) => (
-						<GroupItem key={child.key} group={child} grouping={grouping} steps={steps} warnings={warnings} tableNames={tableNames} />
+						<GroupItem key={child.key} group={child} parent={group} grouping={grouping} steps={steps} warnings={warnings} tableNames={tableNames} />
 					))}
 					{group.stepIds.map((id) => {
 						const step = steps.get(id);

@@ -8,6 +8,7 @@ export const pluginRegistrationGateway = defineGateway({
 		"getStep",
 		"getLayers",
 		"setStepState",
+		"createStep",
 		"updateStep",
 		"deleteStep",
 		"createSecureConfiguration",

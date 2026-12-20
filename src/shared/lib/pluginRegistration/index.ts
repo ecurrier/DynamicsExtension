@@ -6,5 +6,6 @@ export * from "./search";
 export * from "./stepDraft";
 export * from "./stepImages";
 export * from "./stepName";
+export * from "./stepRegister";
 export * from "./stepSave";
 export * from "./warnings";

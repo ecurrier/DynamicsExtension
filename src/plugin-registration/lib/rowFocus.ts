@@ -1,15 +1,76 @@
+import { tokens, treeItemLayoutClassNames } from "@fluentui/react-components";
+
 export const STEP_ROW_ATTRIBUTE = "data-registration-step";
 
-const TREE_ITEMS = '[role="tree"] [role="treeitem"]';
+const TREE = '[role="tree"]';
+
+const TREE_ITEMS = `${TREE} [role="treeitem"]`;
+
+const REVEAL_FRAMES = 120;
+
+const HIGHLIGHT_MILLISECONDS = 2400;
+
+const HIGHLIGHT: Keyframe[] = [
+	{ backgroundColor: tokens.colorBrandBackground2 },
+	{ backgroundColor: tokens.colorBrandBackground2, offset: 0.4 },
+	{ backgroundColor: "transparent" },
+];
 
 const canTakeFocus = (element: Element | null): element is HTMLElement =>
-	element instanceof HTMLElement && element.isConnected && element.matches('[role="treeitem"]');
+	element instanceof HTMLElement && element.isConnected && element.closest(TREE) !== null;
 
-export const focusStepRow = (stepId: string, opener: Element | null): void => {
+const stepRow = (stepId: string): HTMLElement | null => document.querySelector<HTMLElement>(`[${STEP_ROW_ATTRIBUTE}="${stepId}"]`);
+
+export const focusStepRow = (stepId: string | null, opener: Element | null): void => {
 	const target = canTakeFocus(opener)
 		? opener
-		: (document.querySelector<HTMLElement>(`[${STEP_ROW_ATTRIBUTE}="${stepId}"]`) ??
+		: ((stepId === null ? null : stepRow(stepId)) ??
 			document.querySelector<HTMLElement>(`${TREE_ITEMS}[tabindex="0"]`) ??
 			document.querySelector<HTMLElement>(TREE_ITEMS));
 	target?.focus();
+};
+
+export const whenStepRowShown = (stepId: string, onShown: (row: HTMLElement) => void): (() => void) => {
+	let frame = 0;
+	let left = REVEAL_FRAMES;
+	const look = () => {
+		const row = stepRow(stepId);
+		if (row) {
+			onShown(row);
+			return;
+		}
+		left -= 1;
+		if (left > 0) {
+			frame = requestAnimationFrame(look);
+		}
+	};
+	frame = requestAnimationFrame(look);
+	return () => cancelAnimationFrame(frame);
+};
+
+export const showStepRow = (row: HTMLElement): void => {
+	const layout = row.querySelector<HTMLElement>(`.${treeItemLayoutClassNames.root}`) ?? row;
+	row.focus({ preventScroll: true });
+	layout.scrollIntoView({ block: "center" });
+	layout.animate(HIGHLIGHT, { duration: HIGHLIGHT_MILLISECONDS, easing: "ease-out" });
+};
+
+export const focusStepField = (container: Element | null, label: string | null): void => {
+	const dialog = container?.closest<HTMLElement>('[role="dialog"]') ?? null;
+	if (!dialog) {
+		return;
+	}
+	const field = label === null ? null : dialog.querySelector<HTMLElement>(`input[aria-label="${label}"]`);
+	if (field) {
+		field.focus();
+		return;
+	}
+	const held = document.activeElement;
+	if (held !== dialog && dialog.contains(held)) {
+		return;
+	}
+	dialog.querySelector<HTMLElement>("button:not(:disabled)")?.focus();
+	if (!dialog.contains(document.activeElement)) {
+		dialog.focus();
+	}
 };

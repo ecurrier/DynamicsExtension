@@ -39,10 +39,11 @@ const useStyles = makeStyles({
 interface SecureConfigurationFieldProps {
 	loaded: LoadedSecureConfiguration;
 	draft: SecureConfigurationDraft;
+	hint?: string;
 	onChange: (draft: SecureConfigurationDraft) => void;
 }
 
-export const SecureConfigurationField = ({ loaded, draft, onChange }: SecureConfigurationFieldProps) => {
+export const SecureConfigurationField = ({ loaded, draft, hint, onChange }: SecureConfigurationFieldProps) => {
 	const styles = useStyles();
 	const [kept, setKept] = useState(false);
 	const replace = (value: string) => onChange({ kind: "replace", value });
@@ -122,7 +123,7 @@ export const SecureConfigurationField = ({ loaded, draft, onChange }: SecureConf
 	const stored = loaded.state === "readable" ? loaded.value : "";
 	const shown = draft.kind === "replace" ? draft.value : draft.kind === "clear" ? "" : stored;
 	return (
-		<Field label={LABEL}>
+		<Field label={LABEL} hint={hint}>
 			<Textarea textarea={{ className: styles.text }} resize="vertical" rows={3} value={shown} onChange={(_, data) => replace(data.value)} />
 		</Field>
 	);

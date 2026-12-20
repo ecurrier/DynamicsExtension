@@ -65,6 +65,9 @@ export const newStepImage = ({ type, message, images }: { type: ImageType; messa
 	messagePropertyName: imagePropertyName(message) ?? "",
 });
 
+export const imageCopies = (images: readonly RegistrationImage[]): RegistrationImage[] =>
+	images.map((image, index) => ({ ...image, id: `${NEW_IMAGE_ID}${index + 1}`, name: image.entityAlias, columns: [...image.columns] }));
+
 export const withNewImage =
 	(image: RegistrationImage) =>
 	(draft: StepDraft): Partial<StepDraft> => ({ images: [...draft.images, image] });

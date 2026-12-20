@@ -782,3 +782,222 @@ describe("the harness solutions behind the solution picker and the step modal", 
 		expect(fetched?.images).toEqual([]);
 	});
 });
+
+describe("the harness stub and route for registering a step", () => {
+	const ORIGIN = "https://contoso-dev.crm.dynamics.com";
+	const PLUGIN_TYPE = "00000000-0000-4000-8000-000000004200";
+	const FIRST_NEW_STEP = "00000000-0000-4000-8000-000000004021";
+	const USER = "00000000-0000-4000-8000-000000000301";
+	const REGISTER_LINE =
+		/^\[harness\] (POST sdkmessageprocessingsteps |POST sdkmessageprocessingstepsecureconfigs|DELETE sdkmessageprocessingstepsecureconfigs|MSCRM\.SolutionUniqueName)/;
+
+	const pair = (search = "") => {
+		const stubs = loadHarnessShim({ search });
+		const routes = loadHarnessShim({ search });
+		const overRoutes = pluginRegistrationOperations(createDataverseHttp({ origin: ORIGIN, fetchImpl: routes.fetch }));
+		const sameStep = async (id: string) => {
+			const [stubbed, fetched] = await Promise.all([stubs.invoke("pluginRegistration.getStep", { id }), overRoutes.getStep({ id })]);
+			expect(fetched).toEqual(stubbed);
+			return fetched;
+		};
+		const sameRegistration = async () => {
+			const [stubbed, fetched] = await Promise.all([stubs.invoke("pluginRegistration.getRegistration", undefined), overRoutes.getRegistration()]);
+			expect(fetched).toEqual(stubbed);
+			return fetched;
+		};
+		const sameRequests = () => {
+			const requests = (shim: typeof stubs) => shim.logs.filter((line) => REGISTER_LINE.test(line));
+			expect(requests(routes)).toEqual(requests(stubs));
+			return requests(routes);
+		};
+		const newStep = async (message: string, table: string | null) => {
+			const messageId = (await overRoutes.listMessages()).find((candidate) => candidate.name === message)?.id ?? "";
+			const tables = await overRoutes.listTablesForMessage({ messageId });
+			return {
+				name: `Contoso.Plugins.AccountPreCreate: ${message} of ${table ?? "any Entity"}`,
+				pluginTypeId: PLUGIN_TYPE,
+				messageId,
+				filterId: table === null ? tables.noTableFilterId : (tables.tables.find((entry) => entry.table === table)?.filterId ?? null),
+				stage: 20,
+				mode: 0,
+				executionOrder: 1,
+				filteringColumns: [] as string[],
+				description: null,
+				runAsUserId: null,
+				asyncAutoDelete: false,
+				unsecureConfiguration: null,
+				secureConfigurationId: null,
+			};
+		};
+		return { stubs, overRoutes, sameStep, sameRegistration, sameRequests, newStep };
+	};
+
+	it("registers a step the same way, with the same POST body, and the list holds it", async () => {
+		const { stubs, overRoutes, sameStep, sameRegistration, sameRequests, newStep } = pair();
+		const step = await newStep("Update", "account");
+		const [stubbed, fetched] = await Promise.all([stubs.invoke("pluginRegistration.createStep", step), overRoutes.createStep(step)]);
+		expect(fetched).toEqual(stubbed);
+		expect(fetched).toEqual({ id: FIRST_NEW_STEP });
+		expect(await sameStep(FIRST_NEW_STEP)).toEqual({
+			id: FIRST_NEW_STEP,
+			name: "Contoso.Plugins.AccountPreCreate: Update of account",
+			pluginTypeId: PLUGIN_TYPE,
+			pluginTypeName: "Contoso.Plugins.AccountPreCreate",
+			message: "Update",
+			table: "account",
+			stage: 20,
+			mode: 0,
+			executionOrder: 1,
+			enabled: true,
+			isManaged: false,
+			filteringColumns: [],
+			description: null,
+			runAsUser: null,
+			asyncAutoDelete: false,
+			unsecureConfiguration: null,
+			hasSecureConfiguration: false,
+			images: [],
+			secureConfiguration: { state: "none" },
+		});
+		const registration = await sameRegistration();
+		expect(registration.steps).toHaveLength(15);
+		const registered = registration.steps.find((candidate) => candidate.id === FIRST_NEW_STEP);
+		expect(registered && stepWarnings(registered, registration)).toEqual(["updateWithoutFilteringColumns"]);
+		const body = {
+			name: step.name,
+			"eventhandler_plugintype@odata.bind": `/plugintypes(${PLUGIN_TYPE})`,
+			"plugintypeid@odata.bind": `/plugintypes(${PLUGIN_TYPE})`,
+			"sdkmessageid@odata.bind": `/sdkmessages(${step.messageId})`,
+			"sdkmessagefilterid@odata.bind": `/sdkmessagefilters(${step.filterId})`,
+			stage: 20,
+			mode: 0,
+			rank: 1,
+			asyncautodelete: false,
+			supporteddeployment: 0,
+		};
+		expect(sameRequests()).toEqual([`[harness] POST sdkmessageprocessingsteps ${JSON.stringify(body)}`]);
+	});
+
+	it("registers a step with everything filled in, on a message with no Table, after its secure configuration", async () => {
+		const { stubs, overRoutes, sameStep, sameRequests, newStep } = pair();
+		const [stubbedSecure, fetchedSecure] = await Promise.all([
+			stubs.invoke("pluginRegistration.createSecureConfiguration", { stepId: null, value: "secret" }),
+			overRoutes.createSecureConfiguration({ stepId: null, value: "secret" }),
+		]);
+		expect(fetchedSecure).toEqual(stubbedSecure);
+		const step = {
+			...(await newStep("PublishAll", null)),
+			stage: 40,
+			mode: 1,
+			executionOrder: 3,
+			description: "Why",
+			runAsUserId: USER,
+			asyncAutoDelete: true,
+			unsecureConfiguration: "{}",
+			secureConfigurationId: fetchedSecure.id,
+		};
+		await stubs.invoke("pluginRegistration.createStep", step);
+		await overRoutes.createStep(step);
+		expect(await sameStep(FIRST_NEW_STEP)).toMatchObject({
+			message: "PublishAll",
+			table: null,
+			stage: 40,
+			mode: 1,
+			executionOrder: 3,
+			description: "Why",
+			runAsUser: { id: USER, name: "Remote Jane" },
+			asyncAutoDelete: true,
+			unsecureConfiguration: "{}",
+			hasSecureConfiguration: true,
+			secureConfiguration: { state: "readable", id: fetchedSecure.id, value: "secret" },
+		});
+		expect(sameRequests()).toHaveLength(2);
+		const second = { ...(await newStep("Update", "contact")), filteringColumns: ["emailaddress1", "telephone1"] };
+		const [stubbed, fetched] = await Promise.all([stubs.invoke("pluginRegistration.createStep", second), overRoutes.createStep(second)]);
+		expect(fetched).toEqual(stubbed);
+		expect(fetched.id).not.toBe(FIRST_NEW_STEP);
+		expect(await sameStep(fetched.id)).toMatchObject({ table: "contact", filteringColumns: ["emailaddress1", "telephone1"] });
+	});
+
+	it("registers a step in the chosen solution with the solution header, and its Images after it", async () => {
+		const { stubs, overRoutes, sameStep, sameRequests, newStep } = pair();
+		const step = { ...(await newStep("Update", "account")), solution: "ContosoPlugins" };
+		await stubs.invoke("pluginRegistration.createStep", step);
+		await overRoutes.createStep(step);
+		const image = { stepId: FIRST_NEW_STEP, type: "PreImage" as const, entityAlias: "Before", columns: ["name"], messagePropertyName: "Target" };
+		const [stubbed, fetched] = await Promise.all([stubs.invoke("pluginRegistration.createImage", image), overRoutes.createImage(image)]);
+		expect(fetched).toEqual(stubbed);
+		expect((await sameStep(FIRST_NEW_STEP))?.images).toEqual([
+			{ id: fetched.id, type: "PreImage", name: "Before", entityAlias: "Before", columns: ["name"], messagePropertyName: "Target" },
+		]);
+		expect(sameRequests().slice(1)).toEqual(["[harness] MSCRM.SolutionUniqueName ContosoPlugins"]);
+		const [stubbedSolutions, fetchedSolutions] = await Promise.all([
+			stubs.invoke("pluginRegistration.getStepSolutions", { id: FIRST_NEW_STEP }),
+			overRoutes.getStepSolutions({ id: FIRST_NEW_STEP }),
+		]);
+		expect(fetchedSolutions).toEqual(stubbedSolutions);
+		expect(fetchedSolutions.map((solution) => solution.uniqueName)).toEqual(["Default", "ContosoPlugins"]);
+		await expect(overRoutes.createStep({ ...step, solution: "ContosoGone" })).rejects.toThrow("The solution ContosoGone does not exist");
+		await expect(stubs.invoke("pluginRegistration.createStep", { ...step, solution: "ContosoGone" })).rejects.toThrow(
+			"The solution ContosoGone does not exist"
+		);
+	});
+
+	it("refuses to register a step when the parameter says so, and lets the secure configuration be deleted again", async () => {
+		const { stubs, overRoutes, sameRegistration, sameRequests, newStep } = pair("?registrationFailCreate=1");
+		const [stubbedSecure, fetchedSecure] = await Promise.all([
+			stubs.invoke("pluginRegistration.createSecureConfiguration", { stepId: null, value: "secret" }),
+			overRoutes.createSecureConfiguration({ stepId: null, value: "secret" }),
+		]);
+		const step = { ...(await newStep("Update", "account")), secureConfigurationId: fetchedSecure.id };
+		await expect(stubs.invoke("pluginRegistration.createStep", step)).rejects.toThrow("cannot register a step");
+		await expect(overRoutes.createStep(step)).rejects.toThrow("cannot register a step");
+		expect((await sameRegistration()).steps).toHaveLength(14);
+		await stubs.invoke("pluginRegistration.deleteSecureConfiguration", { stepId: null, id: stubbedSecure.id });
+		await overRoutes.deleteSecureConfiguration({ stepId: null, id: fetchedSecure.id });
+		await expect(overRoutes.deleteSecureConfiguration({ stepId: null, id: fetchedSecure.id })).rejects.toThrow("Does Not Exist");
+		await expect(stubs.invoke("pluginRegistration.deleteSecureConfiguration", { stepId: null, id: stubbedSecure.id })).rejects.toThrow("Does Not Exist");
+		expect(sameRequests().map((line) => line.split(" ").slice(1, 3).join(" "))).toEqual([
+			"POST sdkmessageprocessingstepsecureconfigs",
+			"POST sdkmessageprocessingsteps",
+			`DELETE sdkmessageprocessingstepsecureconfigs(${fetchedSecure.id})`,
+			`DELETE sdkmessageprocessingstepsecureconfigs(${fetchedSecure.id})`,
+		]);
+	});
+
+	it("also refuses to delete the secure configuration again when the parameter asks for that", async () => {
+		const { stubs, overRoutes, newStep } = pair("?registrationFailCreate=cleanup");
+		const [stubbedSecure, fetchedSecure] = await Promise.all([
+			stubs.invoke("pluginRegistration.createSecureConfiguration", { stepId: null, value: "secret" }),
+			overRoutes.createSecureConfiguration({ stepId: null, value: "secret" }),
+		]);
+		const step = await newStep("Update", "account");
+		await expect(stubs.invoke("pluginRegistration.createStep", step)).rejects.toThrow("cannot register a step");
+		await expect(overRoutes.createStep(step)).rejects.toThrow("cannot register a step");
+		const remove = { stepId: null, id: fetchedSecure.id };
+		expect(stubbedSecure).toEqual(fetchedSecure);
+		await expect(stubs.invoke("pluginRegistration.deleteSecureConfiguration", remove)).rejects.toThrow("prvDeleteSdkMessageProcessingStepSecureConfig");
+		await expect(overRoutes.deleteSecureConfiguration(remove)).rejects.toThrow("prvDeleteSdkMessageProcessingStepSecureConfig");
+	});
+
+	it("refuses the Images of the first step registered when the Image parameter names it", async () => {
+		const { stubs, overRoutes, sameStep, newStep } = pair("?registrationFailImage=4021");
+		const step = await newStep("Update", "account");
+		await stubs.invoke("pluginRegistration.createStep", step);
+		await overRoutes.createStep(step);
+		const image = { stepId: FIRST_NEW_STEP, type: "PreImage" as const, entityAlias: "Before", columns: ["name"], messagePropertyName: "Target" };
+		await expect(stubs.invoke("pluginRegistration.createImage", image)).rejects.toThrow("cannot be changed by this user");
+		await expect(overRoutes.createImage(image)).rejects.toThrow("cannot be changed by this user");
+		expect((await sameStep(FIRST_NEW_STEP))?.images).toEqual([]);
+	});
+
+	it("refuses a step whose Plug-in Type or message is not there", async () => {
+		const { stubs, overRoutes, newStep } = pair();
+		const step = await newStep("Update", "account");
+		const missing = "00000000-0000-4000-8000-000000004999";
+		await expect(stubs.invoke("pluginRegistration.createStep", { ...step, pluginTypeId: missing })).rejects.toThrow("Does Not Exist");
+		await expect(overRoutes.createStep({ ...step, pluginTypeId: missing })).rejects.toThrow("Does Not Exist");
+		await expect(stubs.invoke("pluginRegistration.createStep", { ...step, messageId: missing })).rejects.toThrow("Does Not Exist");
+		await expect(overRoutes.createStep({ ...step, messageId: missing })).rejects.toThrow("Does Not Exist");
+	});
+});

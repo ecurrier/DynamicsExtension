@@ -81,6 +81,7 @@ import {
 	type Solution,
 	type SolutionLayerRequest,
 	type SolutionLayers,
+	type StepCreate,
 	type StepMessage,
 	type StepSolution,
 	type StepSolutionAddition,
@@ -183,6 +184,7 @@ export interface CommandMap {
 	"pluginRegistration.getStep": { args: { id: string }; result: RegistrationStepDetails | null; kind: "query" };
 	"pluginRegistration.getLayers": { args: RegistrationLayersRequest; result: SolutionLayers; kind: "query" };
 	"pluginRegistration.setStepState": { args: StepStateChange; result: StepStateResult; kind: "mutation" };
+	"pluginRegistration.createStep": { args: StepCreate; result: { id: string }; kind: "mutation" };
 	"pluginRegistration.updateStep": { args: StepUpdate; result: void; kind: "mutation" };
 	"pluginRegistration.deleteStep": { args: { id: string }; result: void; kind: "mutation" };
 	"pluginRegistration.createSecureConfiguration": { args: SecureConfigurationCreate; result: { id: string }; kind: "mutation" };

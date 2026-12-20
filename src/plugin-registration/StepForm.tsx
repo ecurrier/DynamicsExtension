@@ -147,6 +147,7 @@ export interface StepFormProps {
 	problems: StepDraftProblems;
 	secureConfiguration: LoadedSecureConfiguration;
 	hasSecureConfiguration: boolean;
+	secureConfigurationHint?: string;
 	moreOptionsProblem?: boolean;
 	disabled?: boolean;
 	images?: ReactNode;
@@ -161,6 +162,7 @@ export const StepForm = ({
 	problems,
 	secureConfiguration,
 	hasSecureConfiguration,
+	secureConfigurationHint,
 	moreOptionsProblem = false,
 	disabled = false,
 	images,
@@ -325,6 +327,7 @@ export const StepForm = ({
 							<SecureConfigurationField
 								loaded={secureConfiguration}
 								draft={draft.secureConfiguration}
+								hint={secureConfigurationHint}
 								onChange={(next) => onChange({ secureConfiguration: next })}
 							/>
 						</AccordionPanel>

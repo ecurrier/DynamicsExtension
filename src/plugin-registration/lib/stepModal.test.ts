@@ -1,19 +1,24 @@
 import { describe, expect, it } from "vitest";
 
-import { stepDraftOf } from "@/shared/lib/pluginRegistration";
-import { type RegistrationStepDetails, STEP_STAGE, type StepSaveWrite } from "@/shared/types";
+import { newStepDraft, stepDraftOf } from "@/shared/lib/pluginRegistration";
+import { type RegistrationStepDetails, STEP_STAGE, type StepRegisterOutcome, type StepSaveWrite } from "@/shared/types";
 import { registrationImage, registrationOf, registrationStep } from "@/test/registration";
 
 import {
 	deleteFailure,
 	loadedSecureConfiguration,
 	managedStepNotice,
+	openedRegisterModal,
 	openedStepModal,
+	registeredStepModal,
+	registerFailure,
+	registerModalSubtitle,
 	saveFailure,
 	stepDeleteConfirmation,
 	stepModalSubtitle,
 	stepModalTitle,
 	stepOf,
+	withNewStep,
 	withoutStep,
 	withSavedImages,
 	withStep,
@@ -191,5 +196,111 @@ describe("what the modal says", () => {
 		});
 		expect(confirmation(1).images).toBe("The platform deletes its 1 Image with it.");
 		expect(confirmation(2).images).toBe("The platform deletes its 2 Images with it.");
+	});
+});
+
+describe("the register modal", () => {
+	const draft = {
+		...newStepDraft({ message: "Update", table: "account" }),
+		pluginTypeId: "t1",
+		pluginTypeName: "Contoso.Plugins.ValidateCredit",
+		stage: STEP_STAGE.PostOperation,
+		secureConfiguration: { kind: "replace" as const, value: "secret" },
+		images: [
+			registrationImage("new-image:1", { entityAlias: "Before", name: "Before" }),
+			registrationImage("new-image:2", { type: "PostImage", entityAlias: "After", name: "After" }),
+		],
+	};
+	const createImage = (imageId: string, entityAlias: string): StepSaveWrite => ({
+		kind: "createImage",
+		imageId,
+		stepId: "s9",
+		type: "PreImage",
+		entityAlias,
+		columns: ["name"],
+		messagePropertyName: "Target",
+	});
+
+	it("opens on a draft that belongs to no step, and remembers the step it copies", () => {
+		expect(openedRegisterModal(4, { draft })).toEqual({
+			visit: 4,
+			draft,
+			sourceStepId: null,
+			secureConfigurationLeftOut: false,
+			busy: false,
+			failure: null,
+		});
+		expect(openedRegisterModal(5, { draft, sourceStepId: "s1", secureConfigurationLeftOut: true })).toMatchObject({
+			sourceStepId: "s1",
+			secureConfigurationLeftOut: true,
+		});
+	});
+
+	it("says which step a duplicate copies, and nothing for a new step", () => {
+		expect(registerModalSubtitle(step)).toBe("A copy of ValidateCredit: Update of account");
+		expect(registerModalSubtitle(undefined)).toBeNull();
+	});
+
+	it("puts a registered step into the list, once", () => {
+		const registration = registrationOf({ steps: [step] });
+		const added = registrationStep("s9");
+		expect(withNewStep(registration, added).steps).toEqual([step, added]);
+		const again = { ...added, stage: STEP_STAGE.PostOperation };
+		expect(withNewStep(withNewStep(registration, added), again).steps).toEqual([step, again]);
+	});
+
+	it("reports a step that was not registered, and points at More options when the secure configuration was refused", () => {
+		expect(registerFailure({ state: "registered", stepId: "s9", hasSecureConfiguration: false, createdImages: new Map() })).toBeNull();
+		expect(registerFailure({ state: "notRegistered", failed: "step", message: "The message is not allowed.", orphan: null })).toEqual({
+			title: "The step was not registered",
+			summary: "Nothing was registered.",
+			message: "The message is not allowed.",
+			inMoreOptions: false,
+		});
+		expect(registerFailure({ state: "notRegistered", failed: "secureConfiguration", message: "A privilege is missing.", orphan: null })).toMatchObject({
+			inMoreOptions: true,
+		});
+		expect(
+			registerFailure({ state: "notRegistered", failed: "step", message: "No.", orphan: { id: "c9", message: "A privilege is missing." } })?.summary
+		).toBe(
+			"Nothing was registered. The secure configuration was created before the step and could not be deleted again. It stays in the Environment and no step uses it: A privilege is missing."
+		);
+	});
+
+	it("becomes the modal of the new step when an Image was refused, with what was registered as stored and the rest still to save", () => {
+		const outcome: Extract<StepRegisterOutcome, { state: "registeredInPart" }> = {
+			state: "registeredInPart",
+			stepId: "s9",
+			hasSecureConfiguration: true,
+			createdImages: new Map([["new-image:1", "i1"]]),
+			images: { saved: [createImage("new-image:1", "Before")], failed: createImage("new-image:2", "After"), message: "Images are refused.", notRun: [] },
+		};
+		const modal = registeredStepModal({ visit: 7, draft, outcome });
+		const stored = registrationImage("i1", { entityAlias: "Before", name: "Before" });
+		expect(modal).toMatchObject({
+			visit: 7,
+			stepId: "s9",
+			secureConfiguration: { state: "loading" },
+			busy: "saving",
+			wrote: true,
+			missing: false,
+			failure: {
+				title: "Not everything was registered",
+				summary: "The step and the Image Before were registered. The Image After was not registered.",
+				message: "Images are refused.",
+				inMoreOptions: false,
+			},
+		});
+		expect(modal.original).toMatchObject({
+			id: "s9",
+			name: "Contoso.Plugins.ValidateCredit: Update of account",
+			enabled: true,
+			isManaged: false,
+			stage: STEP_STAGE.PostOperation,
+			hasSecureConfiguration: true,
+			images: [stored],
+		});
+		expect(modal.draft.secureConfiguration).toEqual({ kind: "unchanged" });
+		expect(modal.draft.images).toEqual([stored, registrationImage("new-image:2", { type: "PostImage", entityAlias: "After", name: "After" })]);
 	});
 });

@@ -222,7 +222,7 @@ export interface StepUpdate {
 }
 
 export interface SecureConfigurationCreate {
-	stepId: string;
+	stepId: string | null;
 	value: string;
 }
 
@@ -232,7 +232,7 @@ export interface SecureConfigurationUpdate {
 }
 
 export interface SecureConfigurationRemoval {
-	stepId: string;
+	stepId: string | null;
 	id: string;
 }
 
@@ -254,6 +254,22 @@ export interface StepSolution {
 
 export interface InSolution {
 	solution?: string | null;
+}
+
+export interface StepCreate extends InSolution {
+	name: string;
+	pluginTypeId: string;
+	messageId: string;
+	filterId: string | null;
+	stage: number;
+	mode: number;
+	executionOrder: number;
+	filteringColumns: string[];
+	description: string | null;
+	runAsUserId: string | null;
+	asyncAutoDelete: boolean;
+	unsecureConfiguration: string | null;
+	secureConfigurationId: string | null;
 }
 
 export interface StepSolutionAddition {
@@ -290,9 +306,35 @@ export type StepSaveWrite =
 	| ({ kind: "updateSecureConfiguration" } & SecureConfigurationUpdate)
 	| ({ kind: "deleteSecureConfiguration" } & SecureConfigurationRemoval);
 
+export type NewStep = Omit<StepCreate, "secureConfigurationId" | "solution">;
+
+export type NewStepImage = Omit<ImageCreate, "stepId" | "solution"> & { imageId: string };
+
+export interface StepRegisterPlan {
+	secureConfiguration: string | null;
+	step: NewStep;
+	images: NewStepImage[];
+}
+
+export interface StepSeed {
+	pluginTypeId?: string;
+	message?: string;
+	table?: string | null;
+}
+
 export interface StepSaveOutcome {
 	saved: StepSaveWrite[];
 	failed: StepSaveWrite | null;
 	message: string | null;
 	notRun: StepSaveWrite[];
 }
+
+export interface OrphanedSecureConfiguration {
+	id: string;
+	message: string;
+}
+
+export type StepRegisterOutcome =
+	| { state: "registered"; stepId: string; hasSecureConfiguration: boolean; createdImages: Map<string, string> }
+	| { state: "notRegistered"; failed: "secureConfiguration" | "step"; message: string; orphan: OrphanedSecureConfiguration | null }
+	| { state: "registeredInPart"; stepId: string; hasSecureConfiguration: boolean; createdImages: Map<string, string>; images: StepSaveOutcome };

@@ -3,19 +3,31 @@ import { useCallback, useMemo, useRef } from "react";
 
 import { useAppToast, useConfirm } from "@/shared/components";
 import { describeError } from "@/shared/lib";
-import { hasSecureConfigurationAfter, runStepSave, stepFromDraft } from "@/shared/lib/pluginRegistration";
-import { type Registration, type StepSaveWrite } from "@/shared/types";
+import {
+	duplicateStepDraft,
+	hasSecureConfigurationAfter,
+	newStepDraft,
+	registeredStep,
+	runStepRegister,
+	runStepSave,
+	stepFromDraft,
+} from "@/shared/lib/pluginRegistration";
+import { type Registration, type StepRegisterPlan, type StepSaveWrite, type StepSeed } from "@/shared/types";
 
 import { type PluginRegistrationGateway } from "./usePluginRegistrationGateway";
+import { useRevealStep } from "./useRevealStep";
 import {
 	DELETED_TOAST,
 	deleteFailure,
 	focusStepRow,
 	loadedSecureConfiguration,
+	REGISTERED_TOAST,
+	registerFailure,
 	SAVED_TOAST,
 	saveFailure,
 	stepDeleteConfirmation,
 	stepOf,
+	withNewStep,
 	withoutStep,
 	withStep,
 } from "../lib";
@@ -29,6 +41,8 @@ export const useStepModal = (gateway: PluginRegistrationGateway, solution: strin
 	const toast = useAppToast();
 	const store = usePluginRegistrationStoreApi();
 	const opener = useRef<Element | null>(null);
+	const registered = useRef<string | null>(null);
+	const revealStep = useRevealStep(gateway);
 	const targetName = gateway.environment?.name ?? THIS_ENVIRONMENT;
 
 	const showRegistration = useCallback(
@@ -167,18 +181,100 @@ export const useStepModal = (gateway: PluginRegistrationGateway, solution: strin
 		store.getState().closeStepModal(visit);
 	}, [confirm, gateway, showRegistration, store, targetName, toast]);
 
-	const returnFocus = useCallback((stepId: string) => {
-		focusStepRow(stepId, opener.current);
-		opener.current = null;
-	}, []);
+	const openRegisterStep = useCallback(
+		(seed: StepSeed) => {
+			const registration = queryClient.getQueryData<Registration>(gateway.key("getRegistration"));
+			if (!registration) {
+				return;
+			}
+			opener.current = document.activeElement;
+			store.getState().openRegisterModal({ draft: newStepDraft(seed, registration.pluginTypes) });
+		},
+		[gateway, queryClient, store]
+	);
+
+	const duplicateStep = useCallback(() => {
+		const modal = store.getState().stepModal;
+		if (!modal || modal.busy || modal.missing) {
+			return;
+		}
+		const { stepId, original } = modal;
+		store.getState().openRegisterModal({
+			draft: duplicateStepDraft(original),
+			sourceStepId: stepId,
+			secureConfigurationLeftOut: hasSecureConfigurationAfter({
+				known: original.hasSecureConfiguration,
+				loaded: loadedSecureConfiguration(modal.secureConfiguration),
+				draft: { kind: "unchanged" },
+			}),
+		});
+	}, [store]);
+
+	const registerStep = useCallback(
+		async (plan: StepRegisterPlan) => {
+			const modal = store.getState().registerModal;
+			if (!modal || modal.busy) {
+				return;
+			}
+			const { visit, draft } = modal;
+			store.getState().patchRegisterModal(visit, { busy: true, failure: null });
+			const outcome = await runStepRegister(plan, {
+				createSecureConfiguration: async (value) => (await gateway.ops.createSecureConfiguration({ stepId: null, value })).id,
+				deleteSecureConfiguration: (id) => gateway.ops.deleteSecureConfiguration({ stepId: null, id }),
+				createStep: async (step, secureConfigurationId) => (await gateway.ops.createStep({ ...step, secureConfigurationId, solution })).id,
+				createImage: async ({ stepId, type, entityAlias, columns, messagePropertyName }) =>
+					(await gateway.ops.createImage({ stepId, type, entityAlias, columns, messagePropertyName, solution })).id,
+			});
+			if (outcome.state === "notRegistered") {
+				store.getState().patchRegisterModal(visit, { busy: false, failure: registerFailure(outcome) });
+				return;
+			}
+			const { stepId, hasSecureConfiguration, createdImages } = outcome;
+			showRegistration((registration) => withNewStep(registration, registeredStep({ id: stepId, draft, hasSecureConfiguration, createdImages })));
+			if (store.getState().registerModal?.visit !== visit) {
+				return;
+			}
+			registered.current = stepId;
+			if (outcome.state === "registered") {
+				toast.success(REGISTERED_TOAST);
+				store.getState().closeRegisterModal(visit);
+				return;
+			}
+			const editVisit = store.getState().continueInStepModal(visit, outcome);
+			if (editVisit === null) {
+				return;
+			}
+			const { read, details } = await readStep(editVisit, stepId);
+			if (read) {
+				showRegistration((registration) => (details ? withStep(registration, stepOf(details)) : withoutStep(registration, stepId)));
+			}
+			store.getState().patchStepModal(editVisit, { busy: null });
+		},
+		[gateway, readStep, showRegistration, solution, store, toast]
+	);
+
+	const returnFocus = useCallback(
+		(stepId: string | null) => {
+			const arrived = registered.current;
+			registered.current = null;
+			if (arrived === null || !revealStep(arrived)) {
+				focusStepRow(stepId, opener.current);
+			}
+			opener.current = null;
+		},
+		[revealStep]
+	);
 
 	return useMemo(
 		() => ({
 			openStep,
+			openRegisterStep,
+			duplicateStep,
 			returnFocus,
 			saveStep: (writes: readonly StepSaveWrite[]) => void saveStep(writes),
 			deleteStep: () => void deleteStep(),
+			registerStep: (plan: StepRegisterPlan) => void registerStep(plan),
 		}),
-		[openStep, returnFocus, saveStep, deleteStep]
+		[openStep, openRegisterStep, duplicateStep, returnFocus, saveStep, deleteStep, registerStep]
 	);
 };

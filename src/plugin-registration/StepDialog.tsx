@@ -7,71 +7,37 @@ import {
 	DialogSurface,
 	DialogTitle,
 	DialogTrigger,
-	makeStyles,
 	MessageBar,
 	MessageBarBody,
 	MessageBarTitle,
 	Text,
-	tokens,
+	Tooltip,
 } from "@fluentui/react-components";
-import { Delete20Regular, Dismiss24Regular } from "@fluentui/react-icons";
-import { useMemo, useState } from "react";
+import { Copy20Regular, Delete20Regular, Dismiss24Regular } from "@fluentui/react-icons";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { hasStepDraftProblems, stepBindingChanged, stepDraftProblems, stepSavePlan } from "@/shared/lib/pluginRegistration";
-import { type Registration, type StepDraftChange, type StepSaveWrite } from "@/shared/types";
+import { type Registration, type StepDraftChange, type StepRegisterPlan, type StepSaveWrite } from "@/shared/types";
 
 import { type PluginRegistrationGateway, type RegistrationSolutionChoice, useStepBinding, useStepLayers } from "./hooks";
-import { loadedSecureConfiguration, managedStepNotice, STEP_MISSING, type StepModal, stepModalSubtitle, stepModalTitle } from "./lib";
+import {
+	DUPLICATE_BLOCKED,
+	focusStepField,
+	loadedSecureConfiguration,
+	managedStepNotice,
+	type RegisterModal,
+	STEP_MISSING,
+	type StepModal,
+	stepModalSubtitle,
+	stepModalTitle,
+} from "./lib";
+import { RegisterStepBody } from "./RegisterStepBody";
+import { useStepDialogStyles } from "./stepDialogStyles";
+import { StepFailureBar } from "./StepFailureBar";
 import { StepForm } from "./StepForm";
 import { StepImages } from "./StepImages";
 import { StepSolutions } from "./StepSolutions";
 import { usePluginRegistration } from "./store";
-
-const useStyles = makeStyles({
-	surface: {
-		width: "620px",
-		maxWidth: "calc(100vw - 32px)",
-	},
-	subtitle: {
-		display: "block",
-		color: tokens.colorNeutralForeground3,
-		fontSize: tokens.fontSizeBase300,
-		fontWeight: tokens.fontWeightRegular,
-		lineHeight: tokens.lineHeightBase300,
-		overflow: "hidden",
-		textOverflow: "ellipsis",
-		whiteSpace: "nowrap",
-	},
-	content: {
-		display: "flex",
-		flexDirection: "column",
-		rowGap: tokens.spacingVerticalM,
-		minHeight: 0,
-		overflowY: "hidden",
-		paddingTop: tokens.spacingVerticalXS,
-	},
-	scroller: {
-		display: "flex",
-		flexDirection: "column",
-		flexGrow: 1,
-		rowGap: tokens.spacingVerticalM,
-		minHeight: 0,
-		overflowY: "auto",
-		margin: `calc(${tokens.strokeWidthThick} * -1)`,
-		padding: tokens.strokeWidthThick,
-	},
-	bar: {
-		flexShrink: 0,
-	},
-	platform: {
-		display: "block",
-		marginTop: tokens.spacingVerticalXS,
-		overflowWrap: "anywhere",
-	},
-	quiet: {
-		color: tokens.colorNeutralForeground3,
-	},
-});
 
 interface StepDialogBodyProps {
 	modal: StepModal;
@@ -80,10 +46,12 @@ interface StepDialogBodyProps {
 	solution: RegistrationSolutionChoice;
 	onSave: (writes: readonly StepSaveWrite[]) => void;
 	onDelete: () => void;
+	onDuplicate: () => void;
 }
 
-const StepDialogBody = ({ modal, gateway, registration, solution, onSave, onDelete }: StepDialogBodyProps) => {
-	const styles = useStyles();
+const StepDialogBody = ({ modal, gateway, registration, solution, onSave, onDelete, onDuplicate }: StepDialogBodyProps) => {
+	const styles = useStepDialogStyles();
+	const [duplicateTip, setDuplicateTip] = useState(false);
 	const connection = usePluginRegistration((state) => state.connection);
 	const changeStepDraft = usePluginRegistration((state) => state.changeStepDraft);
 	const { visit, original, draft, busy, failure, missing } = modal;
@@ -96,9 +64,14 @@ const StepDialogBody = ({ modal, gateway, registration, solution, onSave, onDele
 	const changed = writes.length > 0 || stepBindingChanged(original, draft);
 	const canSave = changed && busy === null && !missing && binding.state !== "pending" && !hasStepDraftProblems(problems);
 	const managed = original.isManaged && !modal.wrote ? managedStepNotice(layers.data) : null;
+	const body = useRef<HTMLDivElement>(null);
+
+	const idle = busy === null;
+
+	useEffect(() => focusStepField(body.current, null), [idle]);
 
 	return (
-		<DialogBody>
+		<DialogBody ref={body}>
 			<DialogTitle
 				action={
 					<DialogTrigger action="close">
@@ -111,15 +84,7 @@ const StepDialogBody = ({ modal, gateway, registration, solution, onSave, onDele
 				</span>
 			</DialogTitle>
 			<DialogContent className={styles.content}>
-				{failure ? (
-					<MessageBar intent="error" layout="multiline" className={styles.bar}>
-						<MessageBarBody>
-							<MessageBarTitle>{failure.title}</MessageBarTitle>
-							{failure.summary}
-							<span className={styles.platform}>{failure.message}</span>
-						</MessageBarBody>
-					</MessageBar>
-				) : null}
+				{failure ? <StepFailureBar failure={failure} /> : null}
 				{missing ? (
 					<MessageBar intent="error" layout="multiline" className={styles.bar}>
 						<MessageBarBody>
@@ -164,6 +129,21 @@ const StepDialogBody = ({ modal, gateway, registration, solution, onSave, onDele
 				<Button appearance="subtle" icon={<Delete20Regular />} disabled={busy !== null || missing} onClick={onDelete}>
 					{busy === "deleting" ? "Deleting..." : "Delete"}
 				</Button>
+				<Tooltip
+					content={DUPLICATE_BLOCKED}
+					relationship="description"
+					withArrow
+					visible={changed && duplicateTip}
+					onVisibleChange={(_, data) => setDuplicateTip(data.visible)}>
+					<Button
+						appearance="subtle"
+						icon={<Copy20Regular />}
+						disabled={busy !== null || missing}
+						disabledFocusable={changed}
+						onClick={changed ? undefined : onDuplicate}>
+						Duplicate
+					</Button>
+				</Tooltip>
 			</DialogActions>
 			<DialogActions position="end">
 				<DialogTrigger action="close">
@@ -179,49 +159,73 @@ const StepDialogBody = ({ modal, gateway, registration, solution, onSave, onDele
 	);
 };
 
+type ShownModal = { kind: "edit"; modal: StepModal } | { kind: "register"; modal: RegisterModal };
+
 interface StepDialogProps {
 	gateway: PluginRegistrationGateway;
 	registration: Registration | undefined;
 	solution: RegistrationSolutionChoice;
 	onSave: (writes: readonly StepSaveWrite[]) => void;
 	onDelete: () => void;
-	onClosed: (stepId: string) => void;
+	onDuplicate: () => void;
+	onRegister: (plan: StepRegisterPlan) => void;
+	onClosed: (stepId: string | null) => void;
 }
 
-export const StepDialog = ({ gateway, registration, solution, onSave, onDelete, onClosed }: StepDialogProps) => {
-	const styles = useStyles();
+export const StepDialog = ({ gateway, registration, solution, onSave, onDelete, onDuplicate, onRegister, onClosed }: StepDialogProps) => {
+	const styles = useStepDialogStyles();
 	const modal = usePluginRegistration((state) => state.stepModal);
+	const registerModal = usePluginRegistration((state) => state.registerModal);
 	const closeStepModal = usePluginRegistration((state) => state.closeStepModal);
-	const [shown, setShown] = useState(modal);
-	if (modal !== null && modal !== shown) {
-		setShown(modal);
+	const closeRegisterModal = usePluginRegistration((state) => state.closeRegisterModal);
+	const [shown, setShown] = useState<ShownModal | null>(null);
+	const [shownRegistration, setShownRegistration] = useState(registration);
+	const [entered, setEntered] = useState(false);
+	const current = registerModal ?? modal;
+	if (current !== null && current !== shown?.modal) {
+		setShown(registerModal ? { kind: "register", modal: registerModal } : modal ? { kind: "edit", modal } : null);
+	}
+	if (current !== null && registration !== shownRegistration) {
+		setShownRegistration(registration);
 	}
 	return (
 		<Dialog
-			open={modal !== null}
+			open={current !== null}
 			surfaceMotion={{
 				onMotionFinish: (_, data) => {
-					if (data.direction === "exit" && shown && modal === null) {
-						onClosed(shown.stepId);
+					setEntered(data.direction === "enter");
+					if (data.direction === "exit" && shown && current === null) {
+						onClosed(shown.kind === "edit" ? shown.modal.stepId : shown.modal.sourceStepId);
 					}
 				},
 			}}
 			onOpenChange={(_, data) => {
-				if (!data.open && modal?.busy === null) {
+				if (data.open) {
+					return;
+				}
+				if (registerModal) {
+					if (!registerModal.busy) {
+						closeRegisterModal(registerModal.visit);
+					}
+				} else if (modal?.busy === null) {
 					closeStepModal(modal.visit);
 				}
 			}}>
 			<DialogSurface className={styles.surface}>
-				{shown && registration ? (
+				{shown?.kind === "edit" && shownRegistration ? (
 					<StepDialogBody
-						key={shown.visit}
-						modal={shown}
+						key={shown.modal.visit}
+						modal={shown.modal}
 						gateway={gateway}
-						registration={registration}
+						registration={shownRegistration}
 						solution={solution}
 						onSave={onSave}
 						onDelete={onDelete}
+						onDuplicate={onDuplicate}
 					/>
+				) : null}
+				{shown?.kind === "register" && shownRegistration ? (
+					<RegisterStepBody key={shown.modal.visit} modal={shown.modal} registration={shownRegistration} entered={entered} onRegister={onRegister} />
 				) : null}
 			</DialogSurface>
 		</Dialog>

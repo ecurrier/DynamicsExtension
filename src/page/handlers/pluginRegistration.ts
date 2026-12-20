@@ -12,6 +12,7 @@ export const pluginRegistrationHandlers = defineHandlers({
 	"pluginRegistration.getStep": (request) => runOperation(() => operations().getStep(request)),
 	"pluginRegistration.getLayers": (request) => runOperation(() => operations().getLayers(request)),
 	"pluginRegistration.setStepState": (change) => runOperation(() => operations().setStepState(change)),
+	"pluginRegistration.createStep": (request) => runOperation(() => operations().createStep(request)),
 	"pluginRegistration.updateStep": (update) => runOperation(() => operations().updateStep(update)),
 	"pluginRegistration.deleteStep": (request) => runOperation(() => operations().deleteStep(request)),
 	"pluginRegistration.createSecureConfiguration": (request) => runOperation(() => operations().createSecureConfiguration(request)),

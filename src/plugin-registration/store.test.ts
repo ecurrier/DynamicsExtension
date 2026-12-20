@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { PAGE_CONNECTION } from "@/shared/connections";
-import { stepDraftOf } from "@/shared/lib/pluginRegistration";
+import { duplicateStepDraft, newStepDraft, stepDraftOf } from "@/shared/lib/pluginRegistration";
 import { STEP_STAGE, type StepSaveWrite } from "@/shared/types";
 import { registrationImage, registrationStep } from "@/test/registration";
 
@@ -258,5 +258,117 @@ describe("the Plug-in Registration store", () => {
 			store.getState().setConnection(ENVIRONMENT);
 			expect(store.getState().stepModal).toBeNull();
 		});
+	});
+});
+
+describe("the Plug-in Registration store, showing the groups above a step", () => {
+	it("expands the groups and keeps what was expanded", () => {
+		const store = create();
+		store.getState().setOpen("assembly:a2", true);
+		store.getState().showGroups({ groupKeys: ["package:p1", "pluginType:t1"], widen: false });
+		expect([...store.getState().expanded]).toEqual(["assembly:a2", "package:p1", "pluginType:t1"]);
+	});
+
+	it("opens a group again that was closed during a search, and keeps the search", () => {
+		const store = create();
+		const filters = { hideManaged: true, onlyDisabled: false, onlyWithWarning: false };
+		store.getState().setSearch("credit");
+		store.getState().setFilters(filters);
+		store.getState().setOpen("package:p1", false);
+		store.getState().setOpen("package:p2", false);
+		store.getState().showGroups({ groupKeys: ["package:p1", "pluginType:t1"], widen: false });
+		expect([...store.getState().closedWhileNarrowed]).toEqual(["package:p2"]);
+		expect(store.getState()).toMatchObject({ search: "credit", filters });
+	});
+
+	it("drops the search and the filters when they hide the step", () => {
+		const store = create();
+		store.getState().setSearch("credit");
+		store.getState().setFilters({ hideManaged: false, onlyDisabled: true, onlyWithWarning: false });
+		store.getState().setOpen("package:p2", false);
+		store.getState().showGroups({ groupKeys: ["package:p1", "pluginType:t1"], widen: true });
+		expect(store.getState()).toMatchObject({ search: "", filters: { hideManaged: false, onlyDisabled: false, onlyWithWarning: false } });
+		expect([...store.getState().closedWhileNarrowed]).toEqual([]);
+		expect([...store.getState().expanded]).toEqual(["package:p1", "pluginType:t1"]);
+	});
+});
+
+describe("the Plug-in Registration store, the register modal", () => {
+	const step = registrationStep("s1", { name: "Contoso.Plugins.ValidateCredit: Create of account", hasSecureConfiguration: true });
+	const draft = newStepDraft({ message: "Update", table: "account" });
+
+	it("opens on a draft, counts the visit with the step modal's, and closes the step modal", () => {
+		const store = create();
+		const edit = store.getState().openStepModal(step);
+		const visit = store.getState().openRegisterModal({ draft: duplicateStepDraft(step), sourceStepId: "s1", secureConfigurationLeftOut: true });
+		expect(visit).toBe(edit + 1);
+		expect(store.getState().stepModal).toBeNull();
+		expect(store.getState().registerModal).toMatchObject({ visit, sourceStepId: "s1", secureConfigurationLeftOut: true, busy: false, failure: null });
+		expect(store.getState().openStepModal(step)).toBe(visit + 1);
+		expect(store.getState().registerModal).toBeNull();
+	});
+
+	it("changes the draft, holds what a registration is doing, and ignores a visit that is over", () => {
+		const store = create();
+		const earlier = store.getState().openRegisterModal({ draft });
+		const visit = store.getState().openRegisterModal({ draft });
+		const failure = { title: "The step was not registered", summary: "Nothing was registered.", message: "No.", inMoreOptions: false };
+		store.getState().changeRegisterDraft(earlier, { stage: STEP_STAGE.PostOperation });
+		store.getState().patchRegisterModal(earlier, { busy: true });
+		store.getState().closeRegisterModal(earlier);
+		expect(store.getState().registerModal).toMatchObject({ visit, busy: false, draft });
+		store.getState().changeRegisterDraft(visit, { stage: STEP_STAGE.PostOperation });
+		store.getState().changeRegisterDraft(visit, (current) => ({ executionOrder: (current.executionOrder ?? 0) + 1 }));
+		store.getState().patchRegisterModal(visit, { busy: true });
+		store.getState().patchRegisterModal(visit, { busy: false, failure });
+		expect(store.getState().registerModal).toMatchObject({ busy: false, failure, draft: { stage: STEP_STAGE.PostOperation, executionOrder: 2 } });
+	});
+
+	it("discards the draft on close and on another Connection", () => {
+		const store = create();
+		store.getState().openRegisterModal({ draft });
+		store.getState().closeRegisterModal();
+		expect(store.getState().registerModal).toBeNull();
+		store.getState().openRegisterModal({ draft });
+		store.getState().setConnection(ENVIRONMENT);
+		expect(store.getState().registerModal).toBeNull();
+	});
+
+	it("carries on in the step modal of the new step when an Image was refused, and only for the visit that is open", () => {
+		const store = create();
+		const added = registrationImage("new-image:1", { messagePropertyName: "" });
+		const visit = store
+			.getState()
+			.openRegisterModal({ draft: { ...draft, pluginTypeId: "t1", pluginTypeName: "Contoso.Plugins.ValidateCredit", images: [added] } });
+		const refused: StepSaveWrite = {
+			kind: "createImage",
+			imageId: added.id,
+			stepId: "s9",
+			type: "PreImage",
+			entityAlias: "PreImage",
+			columns: ["name"],
+			messagePropertyName: "Target",
+		};
+		const outcome = {
+			state: "registeredInPart" as const,
+			stepId: "s9",
+			hasSecureConfiguration: false,
+			createdImages: new Map<string, string>(),
+			images: { saved: [], failed: refused, message: "Images are refused.", notRun: [] },
+		};
+		expect(store.getState().continueInStepModal(visit + 1, outcome)).toBeNull();
+		expect(store.getState().stepModal).toBeNull();
+		const edit = store.getState().continueInStepModal(visit, outcome);
+		expect(edit).toBe(visit + 1);
+		expect(store.getState().registerModal).toBeNull();
+		expect(store.getState().stepModal).toMatchObject({
+			visit: edit,
+			stepId: "s9",
+			busy: "saving",
+			wrote: true,
+			original: { id: "s9", message: "Update", table: "account", images: [] },
+			failure: { title: "Not everything was registered", summary: "The step was registered. The Image PreImage was not registered." },
+		});
+		expect(store.getState().stepModal?.draft.images).toEqual([{ ...added, messagePropertyName: "Target" }]);
 	});
 });

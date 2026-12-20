@@ -70,8 +70,11 @@ const PluginRegistrationWorkspace = ({ hosted }: PluginRegistrationWorkspaceProp
 	const closeStepStateRun = usePluginRegistration((state) => state.closeStepStateRun);
 	const { toggleStep, setGroupStepState, execute, onFinished } = useStepState(gateway);
 	const solution = useRegistrationSolution(connection);
-	const { openStep, returnFocus, saveStep, deleteStep } = useStepModal(gateway, solution.solution.uniqueName);
-	const actions = useMemo<RegistrationActions>(() => ({ toggleStep, setGroupStepState, openStep }), [toggleStep, setGroupStepState, openStep]);
+	const { openStep, openRegisterStep, duplicateStep, returnFocus, saveStep, deleteStep, registerStep } = useStepModal(gateway, solution.solution.uniqueName);
+	const actions = useMemo<RegistrationActions>(
+		() => ({ toggleStep, setGroupStepState, openStep, openRegisterStep }),
+		[toggleStep, setGroupStepState, openStep, openRegisterStep]
+	);
 	const environmentMissing = connection.kind === "environment" && !environmentsLoading && !byId[connection.environmentId];
 
 	const onReload = () => {
@@ -123,7 +126,16 @@ const PluginRegistrationWorkspace = ({ hosted }: PluginRegistrationWorkspaceProp
 				onFinished={onFinished}
 				onClose={closeStepStateRun}
 			/>
-			<StepDialog gateway={gateway} registration={registration.data} solution={solution} onSave={saveStep} onDelete={deleteStep} onClosed={returnFocus} />
+			<StepDialog
+				gateway={gateway}
+				registration={registration.data}
+				solution={solution}
+				onSave={saveStep}
+				onDelete={deleteStep}
+				onDuplicate={duplicateStep}
+				onRegister={registerStep}
+				onClosed={returnFocus}
+			/>
 		</div>
 	);
 };

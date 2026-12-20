@@ -20,6 +20,7 @@ import {
 	type SecureConfigurationUpdate,
 	type SolutionLayers,
 	type StepChanges,
+	type StepCreate,
 	type StepMessage,
 	type StepSecureConfiguration,
 	type StepSolution,
@@ -471,6 +472,30 @@ const toStepPayload = (changes: StepChanges): Record<string, unknown> => {
 	return payload;
 };
 
+const STEPS = "sdkmessageprocessingsteps";
+const SERVER_ONLY = 0;
+
+const toNewStepPayload = (step: StepCreate): Record<string, unknown> => ({
+	...toStepPayload({
+		name: requireText(step.name, "Step name"),
+		pluginTypeId: step.pluginTypeId,
+		messageId: step.messageId,
+		stage: step.stage,
+		mode: step.mode,
+		executionOrder: step.executionOrder,
+		asyncAutoDelete: step.asyncAutoDelete,
+		...(step.filterId === null ? {} : { filterId: step.filterId }),
+		...(step.filteringColumns.length > 0 ? { filteringColumns: step.filteringColumns } : {}),
+		...(step.description === null ? {} : { description: step.description }),
+		...(step.runAsUserId === null ? {} : { runAsUserId: step.runAsUserId }),
+		...(step.unsecureConfiguration === null ? {} : { unsecureConfiguration: step.unsecureConfiguration }),
+	}),
+	supporteddeployment: SERVER_ONLY,
+	...(step.secureConfigurationId === null
+		? {}
+		: { [SECURE_CONFIGURATION_BIND]: bound(SECURE_CONFIGURATIONS, step.secureConfigurationId, "Secure configuration") }),
+});
+
 const deleteQuietly = (http: DataverseHttp, path: string): Promise<void> => http.delete(path).catch(() => undefined);
 
 const byName = <T extends { name: string }>(left: T, right: T): number => left.name.localeCompare(right.name, undefined, { sensitivity: "base" });
@@ -610,6 +635,7 @@ export interface PluginRegistrationOperations {
 	getStep: (request: { id: string }) => Promise<RegistrationStepDetails | null>;
 	getLayers: (request: RegistrationLayersRequest) => Promise<SolutionLayers>;
 	setStepState: (change: StepStateChange) => Promise<StepStateResult>;
+	createStep: (request: StepCreate) => Promise<{ id: string }>;
 	updateStep: (update: StepUpdate) => Promise<void>;
 	deleteStep: (request: { id: string }) => Promise<void>;
 	createSecureConfiguration: (request: SecureConfigurationCreate) => Promise<{ id: string }>;
@@ -677,6 +703,19 @@ export const pluginRegistrationOperations = (http: DataverseHttp): PluginRegistr
 		}
 		return { updated: stepIds.length - failed.length, failed };
 	},
+	createStep: async (request) => {
+		const created = await http.request<StepRecord | undefined>(
+			"POST",
+			STEPS,
+			toNewStepPayload(request),
+			solutionHeaders(request.solution, RETURN_REPRESENTATION)
+		);
+		const id = guidOrNull(created?.sdkmessageprocessingstepid);
+		if (!id) {
+			throw new Error("The platform did not return the new step");
+		}
+		return { id };
+	},
 	updateStep: async ({ id, changes }) => {
 		const stepId = requireGuid(id, "Step");
 		const payload = toStepPayload(changes);
@@ -694,7 +733,7 @@ export const pluginRegistrationOperations = (http: DataverseHttp): PluginRegistr
 		}
 	},
 	createSecureConfiguration: async ({ stepId, value }) => {
-		const step = requireGuid(stepId, "Step");
+		const step = stepId === null ? null : requireGuid(stepId, "Step");
 		const created = await http.request<SecureConfigurationRecord | undefined>(
 			"POST",
 			SECURE_CONFIGURATIONS,
@@ -704,6 +743,9 @@ export const pluginRegistrationOperations = (http: DataverseHttp): PluginRegistr
 		const id = guidOrNull(created?.sdkmessageprocessingstepsecureconfigid);
 		if (!id) {
 			throw new Error("The platform did not return the new secure configuration");
+		}
+		if (step === null) {
+			return { id };
 		}
 		try {
 			await http.patch(`sdkmessageprocessingsteps(${step})`, { [SECURE_CONFIGURATION_BIND]: `/${SECURE_CONFIGURATIONS}(${id})` });
@@ -717,9 +759,11 @@ export const pluginRegistrationOperations = (http: DataverseHttp): PluginRegistr
 		await http.patch(`${SECURE_CONFIGURATIONS}(${requireGuid(id, "Secure configuration")})`, { secureconfig: value });
 	},
 	deleteSecureConfiguration: async ({ stepId, id }) => {
-		const step = requireGuid(stepId, "Step");
+		const step = stepId === null ? null : requireGuid(stepId, "Step");
 		const secureConfigurationId = requireGuid(id, "Secure configuration");
-		await http.patch(`sdkmessageprocessingsteps(${step})`, { [SECURE_CONFIGURATION_BIND]: null });
+		if (step !== null) {
+			await http.patch(`sdkmessageprocessingsteps(${step})`, { [SECURE_CONFIGURATION_BIND]: null });
+		}
 		await http.delete(`${SECURE_CONFIGURATIONS}(${secureConfigurationId})`);
 	},
 	createImage: async (request) => {
