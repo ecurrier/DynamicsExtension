@@ -210,7 +210,7 @@ describe("the Plug-in Registration store", () => {
 		it("takes the step as it was read and marks one that is gone", () => {
 			const store = create();
 			const visit = store.getState().openStepModal(step);
-			store.getState().loadStepDetails(visit, { ...step, executionOrder: 3, secureConfiguration: { state: "unreadable", id: "c1" } });
+			store.getState().loadStepDetails(visit, { ...step, executionOrder: 3, assembly: null, secureConfiguration: { state: "unreadable", id: "c1" } });
 			expect(store.getState().stepModal).toMatchObject({ secureConfiguration: { state: "unreadable", id: "c1" }, missing: false });
 			expect(store.getState().stepModal?.draft.executionOrder).toBe(3);
 			store.getState().loadStepDetails(visit, null);
@@ -292,13 +292,34 @@ describe("the Plug-in Registration store, showing the groups above a step", () =
 		expect([...store.getState().expanded]).toEqual(["package:p1", "pluginType:t1"]);
 	});
 
+	it("arrives By Assembly and leaves the remembered grouping alone", () => {
+		const store = createPluginRegistrationStore({ connection: PAGE_CONNECTION, grouping: "table", arrivingStepId: "s1" });
+		expect(store.getState()).toMatchObject({ grouping: "table", rememberedGrouping: "table", arrivingStepId: "s1" });
+		store.getState().endArrival({ found: true });
+		expect(store.getState()).toMatchObject({ grouping: "assembly", rememberedGrouping: "table", arrivingStepId: null });
+		store.getState().setGrouping("message");
+		expect(store.getState()).toMatchObject({ grouping: "message", rememberedGrouping: "message" });
+	});
+
+	it("keeps the grouping when the step to arrive at is not there", () => {
+		const store = createPluginRegistrationStore({ connection: PAGE_CONNECTION, grouping: "table", arrivingStepId: "s1" });
+		store.getState().endArrival({ found: false });
+		expect(store.getState()).toMatchObject({ grouping: "table", rememberedGrouping: "table", arrivingStepId: null });
+	});
+
+	it("forgets the step to arrive at on another Connection", () => {
+		const store = createPluginRegistrationStore({ connection: PAGE_CONNECTION, grouping: "table", arrivingStepId: "s1" });
+		store.getState().setConnection(ENVIRONMENT);
+		expect(store.getState().arrivingStepId).toBeNull();
+	});
+
 	it("changes the grouping only for a group, which has its row in one grouping alone", () => {
 		const store = create();
 		store.getState().setGrouping("table");
 		store.getState().showGroups({ groupKeys: ["table:account"], widen: false });
 		expect(store.getState().grouping).toBe("table");
 		store.getState().showGroups({ groupKeys: ["package:p1"], widen: false, grouping: "assembly", groupKey: "package:p1" });
-		expect(store.getState().grouping).toBe("assembly");
+		expect(store.getState()).toMatchObject({ grouping: "assembly", rememberedGrouping: "assembly" });
 		expect([...store.getState().expanded]).toEqual(["table:account", "package:p1"]);
 	});
 });

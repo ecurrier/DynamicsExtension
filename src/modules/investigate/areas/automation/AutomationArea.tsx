@@ -3,7 +3,6 @@ import { ArrowClockwise20Regular } from "@fluentui/react-icons";
 import { useQuery } from "@tanstack/react-query";
 import { useCallback, useMemo, useState } from "react";
 
-import { usePluginsStore } from "@/modules/plugins";
 import {
 	AreaContainer,
 	AreaShell,
@@ -18,8 +17,9 @@ import {
 	SearchField,
 	TextBadge,
 } from "@/shared/components";
-import { useNavigationStore } from "@/shared/stores";
+import { useAsyncAction } from "@/shared/hooks";
 import { AUTOMATION_KIND_LABELS, type AutomationItem, type AutomationRun, type TriggerRegistration } from "@/shared/types";
+import { useAreaLauncher } from "@/workspaces";
 
 import { InvestigateConnection, TablePicker } from "../../components";
 import { useInvestigateGateway } from "../../hooks";
@@ -49,16 +49,13 @@ export const AutomationArea = () => {
 	const connection = useInvestigateStore((state) => state.connection);
 	const table = useInvestigateStore((state) => state.table);
 	const gateway = useInvestigateGateway(connection);
-	const navigate = useNavigationStore((state) => state.navigate);
-	const focusStep = usePluginsStore((state) => state.focusStep);
+	const { openRegisteredStep } = useAreaLauncher();
+	const { run: runOpen } = useAsyncAction("Cannot open Plug-in Registration");
 	const [filter, setFilter] = useState("");
 
 	const openPluginStep = useCallback(
-		(item: AutomationItem) => {
-			focusStep({ id: item.id, name: item.name }, connection);
-			navigate("plugins.steps");
-		},
-		[focusStep, navigate, connection]
+		(item: AutomationItem) => void runOpen(() => openRegisteredStep({ stepId: item.id, connection })),
+		[runOpen, openRegisteredStep, connection]
 	);
 
 	const automation = useQuery({
@@ -80,7 +77,7 @@ export const AutomationArea = () => {
 				width: 220,
 				render: (item) =>
 					item.kind === "plugin" ? (
-						<Link as="button" title={`Open ${item.name} in Plug-in Steps`} onClick={() => openPluginStep(item)}>
+						<Link as="button" title={`Open ${item.name} in Plug-in Registration`} onClick={() => openPluginStep(item)}>
 							{item.name}
 						</Link>
 					) : (

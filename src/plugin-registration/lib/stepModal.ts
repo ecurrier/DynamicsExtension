@@ -87,7 +87,7 @@ export const openedRegisterModal = (
 	{ draft, sourceStepId = null, secureConfigurationLeftOut = false }: RegisterModalOpening
 ): RegisterModal => ({ visit, draft, sourceStepId, secureConfigurationLeftOut, busy: false, failure: null });
 
-export const stepOf = ({ secureConfiguration: _secureConfiguration, ...step }: RegistrationStepDetails): RegistrationStep => step;
+export const stepOf = ({ assembly: _assembly, secureConfiguration: _secureConfiguration, ...step }: RegistrationStepDetails): RegistrationStep => step;
 
 export const withStepDetails = (modal: StepModal, details: RegistrationStepDetails | null): StepModal => {
 	if (!details) {

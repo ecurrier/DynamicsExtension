@@ -4,7 +4,20 @@ import { MoreHorizontal20Regular } from "@fluentui/react-icons";
 import { type RegistrationGroup } from "@/shared/types";
 
 import { useRegistrationActions } from "./actions";
-import { canSetStepState, groupSteps, groupTitle, stepStateCounts, stepStateItemText, type StepsById, unregisterMenuItem } from "./lib";
+import {
+	canSetStepState,
+	groupSteps,
+	groupTitle,
+	OPEN_TRACES_TEXT,
+	stepStateCounts,
+	stepStateItemText,
+	type StepsById,
+	traceFilterOfGroup,
+	tracesBlocked,
+	unregisterMenuItem,
+} from "./lib";
+import { ReasonMenuItem } from "./ReasonMenuItem";
+import { usePluginRegistration } from "./store";
 
 const STEP_STATES = [true, false] as const;
 
@@ -15,7 +28,9 @@ interface GroupMenuProps {
 }
 
 const GroupMenuItems = ({ group, parent, steps }: GroupMenuProps) => {
-	const { setGroupStepState, openUnregister } = useRegistrationActions();
+	const { setGroupStepState, openUnregister, openTraces } = useRegistrationActions();
+	const blocked = usePluginRegistration((state) => tracesBlocked({ connection: state.connection }));
+	const traceFilter = traceFilterOfGroup(group);
 	const beneath = groupSteps(group, steps);
 	const counts = stepStateCounts(beneath);
 	const unregister = unregisterMenuItem({ group, parent, steps });
@@ -26,6 +41,7 @@ const GroupMenuItems = ({ group, parent, steps }: GroupMenuProps) => {
 					{stepStateItemText(enabled, counts)}
 				</MenuItem>
 			))}
+			{traceFilter ? <ReasonMenuItem text={OPEN_TRACES_TEXT} blocked={blocked} onClick={() => openTraces(traceFilter)} /> : null}
 			{unregister ? (
 				<>
 					<MenuDivider />

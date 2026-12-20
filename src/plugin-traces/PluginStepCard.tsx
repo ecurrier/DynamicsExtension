@@ -1,11 +1,15 @@
 import { Button, makeStyles, Spinner, Text, tokens } from "@fluentui/react-components";
-import { Pause20Regular, Play20Regular } from "@fluentui/react-icons";
+import { Open20Regular, Pause20Regular, Play20Regular } from "@fluentui/react-icons";
 
 import { pageKeys, usePageMutation, usePageQuery } from "@/messaging/client";
 import { useExtensionSettings } from "@/modules/settings";
 import { TextBadge, useAppToast, useBanner, useConfirm } from "@/shared/components";
+import { PAGE_CONNECTION } from "@/shared/connections";
+import { useAsyncAction } from "@/shared/hooks";
+import { modeLabel } from "@/shared/lib";
 import { useSessionStore } from "@/shared/stores";
-import { PLUGIN_STEP_MODE_LABELS, PLUGIN_STEP_STAGE_LABELS } from "@/shared/types";
+import { STEP_STAGE_LABELS } from "@/shared/types";
+import { useAreaLauncher } from "@/workspaces";
 
 const useStyles = makeStyles({
 	root: {
@@ -41,7 +45,9 @@ const useStyles = makeStyles({
 	},
 	actions: {
 		display: "flex",
+		flexWrap: "wrap",
 		justifyContent: "flex-end",
+		gap: "8px",
 	},
 });
 
@@ -56,9 +62,11 @@ export const PluginStepCard = ({ stepId }: PluginStepCardProps) => {
 	const confirm = useConfirm();
 	const tabId = useSessionStore((state) => state.tabId);
 	const { settings } = useExtensionSettings();
-	const step = usePageQuery("pluginSteps.get", { id: stepId });
-	const setState = usePageMutation("pluginSteps.setState", {
-		invalidates: () => (tabId === null ? [] : [pageKeys.command(tabId, "pluginSteps.get", { id: stepId })]),
+	const step = usePageQuery("pluginRegistration.getStep", { id: stepId });
+	const { openRegisteredStep } = useAreaLauncher();
+	const registration = useAsyncAction("Cannot open Plug-in Registration");
+	const setState = usePageMutation("pluginRegistration.setStepState", {
+		invalidates: () => (tabId === null ? [] : [pageKeys.command(tabId, "pluginRegistration.getStep", { id: stepId })]),
 		onSuccess: (result, args) => {
 			if (result.failed.length > 0) {
 				banner.show("The step could not be changed", result.failed[0]?.message);
@@ -102,7 +110,7 @@ export const PluginStepCard = ({ stepId }: PluginStepCardProps) => {
 	if (!step.data) {
 		return (
 			<Text size={200} className={styles.label}>
-				The plug-in step no longer exists.
+				This step is not in the Environment, or it is not a Plug-in Step.
 			</Text>
 		);
 	}
@@ -131,27 +139,34 @@ export const PluginStepCard = ({ stepId }: PluginStepCardProps) => {
 					Assembly
 				</Text>
 				<Text size={200}>
-					{detail.assemblyName}
-					{detail.assemblyVersion ? ` ${detail.assemblyVersion}` : ""}
+					{detail.assembly?.name ?? "Unknown assembly"}
+					{detail.assembly?.version ? ` ${detail.assembly.version}` : ""}
 				</Text>
 				<Text size={200} className={styles.label}>
 					Trigger
 				</Text>
 				<Text size={200}>
-					{detail.messageName || "—"}
-					{detail.primaryEntity ? ` of ${detail.primaryEntity}` : ""} · {PLUGIN_STEP_STAGE_LABELS[detail.stage] ?? `Stage ${detail.stage}`} ·{" "}
-					{PLUGIN_STEP_MODE_LABELS[detail.mode] ?? `Mode ${detail.mode}`} · rank {detail.rank}
+					{detail.message || "—"}
+					{detail.table ? ` of ${detail.table}` : ""} · {STEP_STAGE_LABELS[detail.stage] ?? `Stage ${detail.stage}`} · {modeLabel(detail.mode)} · rank{" "}
+					{detail.executionOrder}
 				</Text>
-				{detail.filteringAttributes ? (
+				{detail.filteringColumns.length > 0 ? (
 					<>
 						<Text size={200} className={styles.label}>
 							Filtering attributes
 						</Text>
-						<Text size={200}>{detail.filteringAttributes}</Text>
+						<Text size={200}>{detail.filteringColumns.join(",")}</Text>
 					</>
 				) : null}
 			</div>
 			<div className={styles.actions}>
+				<Button
+					size="small"
+					icon={<Open20Regular />}
+					disabled={registration.running}
+					onClick={() => void registration.run(() => openRegisteredStep({ stepId, connection: PAGE_CONNECTION }))}>
+					Open in Plug-in Registration
+				</Button>
 				<Button
 					size="small"
 					icon={detail.enabled ? <Pause20Regular /> : <Play20Regular />}

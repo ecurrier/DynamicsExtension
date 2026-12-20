@@ -1,6 +1,6 @@
 import { createContext, useContext } from "react";
 
-import { type RegistrationStep, type StepSeed, type UnregisterTarget } from "@/shared/types";
+import { type RegistrationStep, type StepSeed, type TraceLaunchFilter, type UnregisterTarget } from "@/shared/types";
 
 import { type UpdateTarget } from "./lib";
 
@@ -17,6 +17,7 @@ export interface RegistrationActions {
 	openRegisterPackage: () => void;
 	openUpdate: (target: UpdateTarget) => void;
 	openUnregister: (target: UnregisterTarget, groupKey: string) => void;
+	openTraces: (filter: TraceLaunchFilter) => void;
 }
 
 export const RegistrationActionsContext = createContext<RegistrationActions | null>(null);

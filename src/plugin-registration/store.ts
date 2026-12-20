@@ -47,6 +47,8 @@ export type StepRegisteredInPart = Extract<StepRegisterOutcome, { state: "regist
 export interface PluginRegistrationState {
 	connection: ConnectionTarget;
 	grouping: RegistrationGrouping;
+	rememberedGrouping: RegistrationGrouping;
+	arrivingStepId: string | null;
 	search: string;
 	filters: StepFilters;
 	expanded: ReadonlySet<string>;
@@ -66,6 +68,7 @@ export interface PluginRegistrationState {
 	expandAll: (keys: readonly string[]) => void;
 	collapseAll: (groupKeys: readonly string[]) => void;
 	showGroups: (reveal: StepReveal | GroupReveal) => void;
+	endArrival: (arrival: { found: boolean }) => void;
 	setStepWriting: (stepId: string, writing: boolean) => void;
 	openStepStateRun: (run: StepStateRun) => void;
 	closeStepStateRun: () => void;
@@ -93,7 +96,10 @@ export interface PluginRegistrationState {
 export interface PluginRegistrationInit {
 	connection: ConnectionTarget;
 	grouping: RegistrationGrouping;
+	arrivingStepId?: string | null;
 }
+
+const ARRIVAL_GROUPING: RegistrationGrouping = "assembly";
 
 const NOTHING: ReadonlySet<string> = new Set();
 
@@ -119,11 +125,13 @@ const inVisit = (state: PluginRegistrationState, visit: number, change: (modal: 
 const inRegisterVisit = (state: PluginRegistrationState, visit: number, change: (modal: RegisterModal) => RegisterModal): Partial<PluginRegistrationState> =>
 	state.registerModal?.visit === visit ? { registerModal: change(state.registerModal) } : {};
 
-export const createPluginRegistrationStore = ({ connection, grouping }: PluginRegistrationInit): StoreApi<PluginRegistrationState> => {
+export const createPluginRegistrationStore = ({ connection, grouping, arrivingStepId = null }: PluginRegistrationInit): StoreApi<PluginRegistrationState> => {
 	let visits = 0;
 	return createStore<PluginRegistrationState>()((set, get) => ({
 		connection,
 		grouping,
+		rememberedGrouping: grouping,
+		arrivingStepId,
 		search: "",
 		filters: NO_STEP_FILTERS,
 		expanded: NOTHING,
@@ -138,6 +146,7 @@ export const createPluginRegistrationStore = ({ connection, grouping }: PluginRe
 		setConnection: (next) =>
 			set({
 				connection: next,
+				arrivingStepId: null,
 				expanded: NOTHING,
 				closedWhileNarrowed: NOTHING,
 				writingSteps: NOTHING,
@@ -148,7 +157,7 @@ export const createPluginRegistrationStore = ({ connection, grouping }: PluginRe
 				updateModal: null,
 				unregisterRun: null,
 			}),
-		setGrouping: (next) => set({ grouping: next }),
+		setGrouping: (next) => set({ grouping: next, rememberedGrouping: next }),
 		setSearch: (search) => set({ search, closedWhileNarrowed: NOTHING }),
 		setFilters: (filters) => set({ filters, closedWhileNarrowed: NOTHING }),
 		setOpen: (key, open) =>
@@ -161,11 +170,12 @@ export const createPluginRegistrationStore = ({ connection, grouping }: PluginRe
 		collapseAll: (groupKeys) => set((state) => ({ expanded: NOTHING, closedWhileNarrowed: isNarrowed(state) ? new Set(groupKeys) : NOTHING })),
 		showGroups: ({ groupKeys, widen, ...reveal }) =>
 			set((state) => ({
-				grouping: "grouping" in reveal ? reveal.grouping : state.grouping,
+				...("grouping" in reveal ? { grouping: reveal.grouping, rememberedGrouping: reveal.grouping } : {}),
 				expanded: new Set([...state.expanded, ...groupKeys]),
 				closedWhileNarrowed: widen ? NOTHING : withoutKeys(state.closedWhileNarrowed, groupKeys),
 				...(widen ? { search: "", filters: NO_STEP_FILTERS } : {}),
 			})),
+		endArrival: ({ found }) => set({ arrivingStepId: null, ...(found ? { grouping: ARRIVAL_GROUPING } : {}) }),
 		setStepWriting: (stepId, writing) => set((state) => ({ writingSteps: withKey(state.writingSteps, stepId, writing) })),
 		openStepStateRun: (run) => set({ stepStateRun: run }),
 		closeStepStateRun: () => set({ stepStateRun: null }),

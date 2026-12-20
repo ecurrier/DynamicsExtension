@@ -99,7 +99,13 @@ export interface Registration {
 
 export type StepSecureConfiguration = { state: "none" } | { state: "readable"; id: string; value: string } | { state: "unreadable"; id: string };
 
+export interface StepAssembly {
+	name: string;
+	version: string | null;
+}
+
 export interface RegistrationStepDetails extends RegistrationStep {
+	assembly: StepAssembly | null;
 	secureConfiguration: StepSecureConfiguration;
 }
 

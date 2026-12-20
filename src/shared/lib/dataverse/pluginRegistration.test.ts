@@ -321,6 +321,8 @@ describe("pluginRegistrationOperations.getStep", () => {
 		[`sdkmessageprocessingsteps(${String(step.sdkmessageprocessingstepid)})`]: step,
 		[`plugintypes(${TYPE_CREDIT})`]: pluginTypes[0],
 		[`plugintypes(${TYPE_ROLLUP})`]: pluginTypes[1],
+		[`pluginassemblies(${PACKAGED_ASSEMBLY})`]: assemblies[0],
+		[`pluginassemblies(${CLASSIC_ASSEMBLY})`]: assemblies[1],
 		"sdkmessageprocessingstepimages?": { value: [images[0], images[1]] },
 		...overrides,
 	});
@@ -328,13 +330,25 @@ describe("pluginRegistrationOperations.getStep", () => {
 	it("returns the step with its Images and no secure configuration", async () => {
 		const { http, calls } = createFakeHttp(stepRoutes(stepRecord(STEP_UPDATE)));
 		const step = await pluginRegistrationOperations(http).getStep({ id: `{${STEP_UPDATE.toUpperCase()}}` });
-		expect(step).toEqual({ ...updateStep, secureConfiguration: { state: "none" } });
+		expect(step).toEqual({ ...updateStep, assembly: { name: "Contoso.Plugins", version: "1.4.0.0" }, secureConfiguration: { state: "none" } });
 		expect(calls[0]?.path).toContain(`sdkmessageprocessingsteps(${STEP_UPDATE})?$select=`);
 		expect(calls[0]?.headers).toEqual(FORMATTED_VALUES);
 		expect(calls.find((call) => call.path.startsWith("sdkmessageprocessingstepimages"))?.path).toContain(
 			`$filter=_sdkmessageprocessingstepid_value eq ${STEP_UPDATE}`
 		);
 		expect(calls.some((call) => call.path.includes("secureconfigs"))).toBe(false);
+	});
+
+	it("returns the step without its Assembly when the Assembly cannot be read", async () => {
+		const { http } = createFakeHttp(
+			stepRoutes(stepRecord(STEP_UPDATE), {
+				[`pluginassemblies(${PACKAGED_ASSEMBLY})`]: () => {
+					throw new DataverseHttpError(403, "Forbidden", "");
+				},
+			})
+		);
+		const step = await pluginRegistrationOperations(http).getStep({ id: STEP_UPDATE });
+		expect(step).toEqual({ ...updateStep, assembly: null, secureConfiguration: { state: "none" } });
 	});
 
 	it("returns the secure configuration when it can be read", async () => {

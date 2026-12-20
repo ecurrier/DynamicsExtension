@@ -29,6 +29,7 @@ const step = registrationStep("s1", { name: "Contoso.Plugins.ValidateCredit: Upd
 
 const detailsOf = (overrides: Partial<RegistrationStepDetails> = {}): RegistrationStepDetails => ({
 	...step,
+	assembly: { name: "Contoso.Plugins", version: "1.4.0.0" },
 	secureConfiguration: { state: "readable", id: "c1", value: "secret" },
 	...overrides,
 });

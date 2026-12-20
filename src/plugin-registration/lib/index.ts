@@ -1,3 +1,4 @@
+export * from "./arrival";
 export * from "./captions";
 export * from "./filters";
 export * from "./grouping";
@@ -9,6 +10,7 @@ export * from "./stepImages";
 export * from "./stepModal";
 export * from "./stepRegister";
 export * from "./stepState";
+export * from "./traces";
 export * from "./unregister";
 export * from "./update";
 export * from "./view";

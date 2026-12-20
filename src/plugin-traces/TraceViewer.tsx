@@ -22,7 +22,6 @@ import { useExtensionSettings } from "@/modules/settings";
 import { DataTable, FailureBanner, HostAccessBanner, InfoTip, SearchField, useAppToast, useConfirm } from "@/shared/components";
 import { useSessionStore } from "@/shared/stores";
 import {
-	DEFAULT_TRACE_QUERY,
 	TRACE_LOG_SETTING_LABELS,
 	TRACE_LOG_SETTINGS,
 	type TraceLogSetting,
@@ -32,7 +31,7 @@ import {
 	type TraceViewerLaunch,
 } from "@/shared/types";
 
-import { shownTraceColumns, traceMatches } from "./lib";
+import { correlationTraceQuery, launchedStepLabel, launchTraceQuery, shownTraceColumns, traceMatches } from "./lib";
 import { TraceColumnPicker } from "./TraceColumnPicker";
 import { useTraceColumns } from "./traceColumns";
 import { TraceDetails } from "./TraceDetails";
@@ -116,8 +115,8 @@ export const TraceViewer = ({ launch }: TraceViewerProps) => {
 	const confirm = useConfirm();
 	const tabId = useSessionStore((state) => state.tabId);
 	const { settings, setSetting } = useExtensionSettings();
-	const [draft, setDraft] = useState<TraceQuery>(DEFAULT_TRACE_QUERY);
-	const [applied, setApplied] = useState<TraceQuery>(DEFAULT_TRACE_QUERY);
+	const [draft, setDraft] = useState<TraceQuery>(() => launchTraceQuery(launch));
+	const [applied, setApplied] = useState<TraceQuery>(draft);
 	const [quickFilter, setQuickFilter] = useState("");
 	const [autoRefresh, setAutoRefresh] = useState(false);
 	const [selectedIds, setSelectedIds] = useState<Set<TableRowId>>(() => new Set());
@@ -147,7 +146,7 @@ export const TraceViewer = ({ launch }: TraceViewerProps) => {
 	const columns = useTraceColumns(highlightedGuid, shownColumns);
 
 	const showCorrelation = (correlationId: string) => {
-		const next = { ...draft, correlationId };
+		const next = correlationTraceQuery(draft, correlationId);
 		setDraft(next);
 		setApplied(next);
 		setHighlightedGuid(correlationId);
@@ -222,7 +221,13 @@ export const TraceViewer = ({ launch }: TraceViewerProps) => {
 					{limitReached ? ` (limit of ${applied.top} reached, narrow the filters or raise Top)` : ""}
 				</Text>
 				<div className={styles.grow} />
-				<TraceFilters draft={draft} loading={traces.isFetching} onChange={setDraft} onApply={() => setApplied(draft)} />
+				<TraceFilters
+					draft={draft}
+					stepLabel={launchedStepLabel(launch, draft.pluginStepId)}
+					loading={traces.isFetching}
+					onChange={setDraft}
+					onApply={() => setApplied(draft)}
+				/>
 				<Field label="Top" orientation="horizontal">
 					<Dropdown
 						value={String(applied.top)}

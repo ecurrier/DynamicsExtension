@@ -8,6 +8,7 @@ import { activeTraceFilterCount, clearedTraceQuery } from "./lib";
 
 interface TraceFiltersProps {
 	draft: TraceQuery;
+	stepLabel?: string;
 	loading: boolean;
 	onChange: (query: TraceQuery) => void;
 	onApply: () => void;
@@ -17,7 +18,7 @@ interface TraceFiltersProps {
  * The server filters, behind one button that says how many are set. They are the react-query key,
  * so applying them is a deliberate act; the quick filter above the table stays live.
  */
-export const TraceFilters = ({ draft, loading, onChange, onApply }: TraceFiltersProps) => {
+export const TraceFilters = ({ draft, stepLabel, loading, onChange, onApply }: TraceFiltersProps) => {
 	const set = <K extends keyof TraceQuery>(key: K, value: TraceQuery[K]) => onChange({ ...draft, [key]: value });
 	const applyOnEnter = (event: KeyboardEvent<HTMLInputElement>) => {
 		if (event.key === "Enter") {
@@ -57,6 +58,14 @@ export const TraceFilters = ({ draft, loading, onChange, onApply }: TraceFilters
 					value={draft.correlationId ?? ""}
 					placeholder="00000000-0000-0000-0000-000000000000"
 					onChange={(_, data) => set("correlationId", data.value || null)}
+					onKeyDown={applyOnEnter}
+				/>
+			</Field>
+			<Field label="Plug-in step id" hint={stepLabel}>
+				<Input
+					value={draft.pluginStepId ?? ""}
+					placeholder="00000000-0000-0000-0000-000000000000"
+					onChange={(_, data) => set("pluginStepId", data.value || null)}
 					onKeyDown={applyOnEnter}
 				/>
 			</Field>

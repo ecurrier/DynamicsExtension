@@ -11,17 +11,15 @@ import {
 	MessageBarBody,
 	MessageBarTitle,
 	Text,
-	Tooltip,
 } from "@fluentui/react-components";
-import { Copy20Regular, Delete20Regular, Dismiss24Regular } from "@fluentui/react-icons";
+import { Delete20Regular, Dismiss24Regular } from "@fluentui/react-icons";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { hasStepDraftProblems, stepBindingChanged, stepDraftProblems, stepSavePlan } from "@/shared/lib/pluginRegistration";
-import { type Registration, type StepDraftChange, type StepRegisterPlan, type StepSaveWrite } from "@/shared/types";
+import { type Registration, type StepDraftChange, type StepRegisterPlan, type StepSaveWrite, type TraceLaunchFilter } from "@/shared/types";
 
 import { type PluginRegistrationGateway, type RegistrationSolutionChoice, useStepBinding, useStepLayers } from "./hooks";
 import {
-	DUPLICATE_BLOCKED,
 	focusStepField,
 	loadedSecureConfiguration,
 	managedStepNotice,
@@ -36,6 +34,7 @@ import { useStepDialogStyles } from "./stepDialogStyles";
 import { StepFailureBar } from "./StepFailureBar";
 import { StepForm } from "./StepForm";
 import { StepImages } from "./StepImages";
+import { StepMenu } from "./StepMenu";
 import { StepSolutions } from "./StepSolutions";
 import { usePluginRegistration } from "./store";
 
@@ -47,11 +46,11 @@ interface StepDialogBodyProps {
 	onSave: (writes: readonly StepSaveWrite[]) => void;
 	onDelete: () => void;
 	onDuplicate: () => void;
+	onOpenTraces: (filter: TraceLaunchFilter) => void;
 }
 
-const StepDialogBody = ({ modal, gateway, registration, solution, onSave, onDelete, onDuplicate }: StepDialogBodyProps) => {
+const StepDialogBody = ({ modal, gateway, registration, solution, onSave, onDelete, onDuplicate, onOpenTraces }: StepDialogBodyProps) => {
 	const styles = useStepDialogStyles();
-	const [duplicateTip, setDuplicateTip] = useState(false);
 	const connection = usePluginRegistration((state) => state.connection);
 	const changeStepDraft = usePluginRegistration((state) => state.changeStepDraft);
 	const { visit, original, draft, busy, failure, missing } = modal;
@@ -129,21 +128,7 @@ const StepDialogBody = ({ modal, gateway, registration, solution, onSave, onDele
 				<Button appearance="subtle" icon={<Delete20Regular />} disabled={busy !== null || missing} onClick={onDelete}>
 					{busy === "deleting" ? "Deleting..." : "Delete"}
 				</Button>
-				<Tooltip
-					content={DUPLICATE_BLOCKED}
-					relationship="description"
-					withArrow
-					visible={changed && duplicateTip}
-					onVisibleChange={(_, data) => setDuplicateTip(data.visible)}>
-					<Button
-						appearance="subtle"
-						icon={<Copy20Regular />}
-						disabled={busy !== null || missing}
-						disabledFocusable={changed}
-						onClick={changed ? undefined : onDuplicate}>
-						Duplicate
-					</Button>
-				</Tooltip>
+				<StepMenu step={original} changed={changed} disabled={busy !== null || missing} onDuplicate={onDuplicate} onOpenTraces={onOpenTraces} />
 			</DialogActions>
 			<DialogActions position="end">
 				<DialogTrigger action="close">
@@ -168,11 +153,12 @@ interface StepDialogProps {
 	onSave: (writes: readonly StepSaveWrite[]) => void;
 	onDelete: () => void;
 	onDuplicate: () => void;
+	onOpenTraces: (filter: TraceLaunchFilter) => void;
 	onRegister: (plan: StepRegisterPlan) => void;
 	onClosed: (stepId: string | null) => void;
 }
 
-export const StepDialog = ({ gateway, registration, solution, onSave, onDelete, onDuplicate, onRegister, onClosed }: StepDialogProps) => {
+export const StepDialog = ({ gateway, registration, solution, onSave, onDelete, onDuplicate, onOpenTraces, onRegister, onClosed }: StepDialogProps) => {
 	const styles = useStepDialogStyles();
 	const modal = usePluginRegistration((state) => state.stepModal);
 	const registerModal = usePluginRegistration((state) => state.registerModal);
@@ -222,6 +208,7 @@ export const StepDialog = ({ gateway, registration, solution, onSave, onDelete, 
 						onSave={onSave}
 						onDelete={onDelete}
 						onDuplicate={onDuplicate}
+						onOpenTraces={onOpenTraces}
 					/>
 				) : null}
 				{shown?.kind === "register" && shownRegistration ? (

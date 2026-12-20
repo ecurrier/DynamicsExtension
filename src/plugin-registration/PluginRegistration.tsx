@@ -11,7 +11,9 @@ import { type PluginRegistrationLaunch, type RegistrationGrouping } from "@/shar
 
 import { type RegistrationActions, RegistrationActionsContext } from "./actions";
 import {
+	useArrival,
 	useNewBuildRefresh,
+	useOpenTraces,
 	usePluginRegistrationGateway,
 	useRegisterPackage,
 	useRegistration,
@@ -87,12 +89,14 @@ const PluginRegistrationWorkspace = ({ hosted }: PluginRegistrationWorkspaceProp
 	const { openUpdate, runUpdate, returnFromUpdate } = useUpdate(gateway);
 	const { openRegisterPackage, runRegisterPackage, updateInstead, returnFromRegisterPackage } = useRegisterPackage(gateway, openUpdate);
 	const { openUnregister, executeUnregister, onUnregistered, returnFromUnregister } = useUnregister(gateway);
+	const openTraces = useOpenTraces();
 	const solution = useRegistrationSolution(connection);
 	const { openStep, openRegisterStep, duplicateStep, returnFocus, saveStep, deleteStep, registerStep } = useStepModal(gateway, solution.solution.uniqueName);
 	const actions = useMemo<RegistrationActions>(
-		() => ({ toggleStep, setGroupStepState, openStep, openRegisterStep, openRegisterPackage, openUpdate, openUnregister }),
-		[toggleStep, setGroupStepState, openStep, openRegisterStep, openRegisterPackage, openUpdate, openUnregister]
+		() => ({ toggleStep, setGroupStepState, openStep, openRegisterStep, openRegisterPackage, openUpdate, openUnregister, openTraces }),
+		[toggleStep, setGroupStepState, openStep, openRegisterStep, openRegisterPackage, openUpdate, openUnregister, openTraces]
 	);
+	useArrival(gateway, registration);
 	useNewBuildRefresh();
 	const environmentMissing = connection.kind === "environment" && !environmentsLoading && !byId[connection.environmentId];
 
@@ -171,6 +175,7 @@ const PluginRegistrationWorkspace = ({ hosted }: PluginRegistrationWorkspaceProp
 				onSave={saveStep}
 				onDelete={deleteStep}
 				onDuplicate={duplicateStep}
+				onOpenTraces={openTraces}
 				onRegister={registerStep}
 				onClosed={returnFocus}
 			/>
@@ -189,12 +194,12 @@ interface PluginRegistrationSessionProps extends PluginRegistrationProps {
 }
 
 const PluginRegistrationSession = ({ launch, hosted = false, grouping, onGroupingChange }: PluginRegistrationSessionProps) => {
-	const [store] = useState(() => createPluginRegistrationStore({ connection: connectionFor(launch), grouping }));
+	const [store] = useState(() => createPluginRegistrationStore({ connection: connectionFor(launch), grouping, arrivingStepId: launch.stepId }));
 	useEffect(
 		() =>
 			store.subscribe((state, previous) => {
-				if (state.grouping !== previous.grouping) {
-					onGroupingChange(state.grouping);
+				if (state.rememberedGrouping !== previous.rememberedGrouping) {
+					onGroupingChange(state.rememberedGrouping);
 				}
 			}),
 		[store, onGroupingChange]

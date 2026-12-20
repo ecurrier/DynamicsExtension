@@ -857,6 +857,7 @@ describe("the harness stub and route for registering a step", () => {
 			unsecureConfiguration: null,
 			hasSecureConfiguration: false,
 			images: [],
+			assembly: { name: "Contoso.Plugins", version: "1.0.0.0" },
 			secureConfiguration: { state: "none" },
 		});
 		const registration = await sameRegistration();

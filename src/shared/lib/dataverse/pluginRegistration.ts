@@ -17,6 +17,7 @@ import {
 	type RegistrationSolution,
 	type RegistrationStep,
 	type RegistrationStepDetails,
+	type StepAssembly,
 	type SecureConfigurationCreate,
 	type SecureConfigurationRemoval,
 	type SecureConfigurationUpdate,
@@ -52,6 +53,7 @@ const NO_TABLE = "none";
 const PACKAGES_PATH = "pluginpackages?$select=pluginpackageid,name,uniquename,version,modifiedon,ismanaged,_modifiedby_value";
 const ASSEMBLIES_PATH = "pluginassemblies?$select=pluginassemblyid,name,version,ismanaged,modifiedon,_packageid_value";
 const TYPE_SELECT = "$select=plugintypeid,typename,isworkflowactivity,ismanaged,_pluginassemblyid_value";
+const STEP_ASSEMBLY_SELECT = "$select=pluginassemblyid,name,version";
 const TYPES_PATH = `plugintypes?${TYPE_SELECT}`;
 
 const STEP_SELECT = [
@@ -362,6 +364,20 @@ const readOrNull = async <T>(http: DataverseHttp, path: string, headers?: Record
 		}
 		throw error;
 	}
+};
+
+const readAssemblyOfStep = async (http: DataverseHttp, assemblyId: string): Promise<StepAssembly | null> => {
+	const record = await http.get<AssemblyRecord | undefined>(`pluginassemblies(${assemblyId})?${STEP_ASSEMBLY_SELECT}`).catch(() => undefined);
+	return record ? { name: record.name ?? "Unknown assembly", version: record.version ?? null } : null;
+};
+
+const readTypeOfStep = async (
+	http: DataverseHttp,
+	pluginTypeId: string
+): Promise<{ pluginType: RegistrationPluginType; assembly: StepAssembly | null } | null> => {
+	const record = await readOrNull<PluginTypeRecord>(http, `plugintypes(${pluginTypeId})?${TYPE_SELECT}`);
+	const pluginType = record ? toPluginType(record) : null;
+	return pluginType ? { pluginType, assembly: await readAssemblyOfStep(http, pluginType.assemblyId) } : null;
 };
 
 const readSecureConfiguration = async (http: DataverseHttp, id: string | null): Promise<StepSecureConfiguration> => {
@@ -703,16 +719,15 @@ export const pluginRegistrationOperations = (http: DataverseHttp): PluginRegistr
 		if (!record || !handlerId) {
 			return null;
 		}
-		const [typeRecord, images, secureConfiguration] = await Promise.all([
-			readOrNull<PluginTypeRecord>(http, `plugintypes(${handlerId})?${TYPE_SELECT}`),
+		const [type, images, secureConfiguration] = await Promise.all([
+			readTypeOfStep(http, handlerId),
 			getAllPages<ImageRecord>(http, `${IMAGES_PATH}&$filter=_sdkmessageprocessingstepid_value eq ${stepId}`),
 			readSecureConfiguration(http, guidOrNull(record._sdkmessageprocessingstepsecureconfigid_value)),
 		]);
-		const pluginType = typeRecord ? toPluginType(typeRecord) : null;
-		if (!pluginType) {
+		if (!type) {
 			return null;
 		}
-		return { ...toStep(record, pluginType, images.rows.map(toImage)), secureConfiguration };
+		return { ...toStep(record, type.pluginType, images.rows.map(toImage)), assembly: type.assembly, secureConfiguration };
 	},
 	getLayers: ({ id, componentName }) => solutionLayerOperations(http).getSolutionLayers({ componentId: id, solutionComponentName: componentName }),
 	setStepState: async ({ ids, enabled }) => {

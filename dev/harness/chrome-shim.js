@@ -43,10 +43,18 @@
 		}
 		return restored;
 	};
-	const takeQueryBuilderLaunch = () => {
+	const launchKeys = {
+		"query-builder.html": "queryBuilderLaunch",
+		"plugin-registration.html": "pluginRegistrationLaunch",
+		"plugin-traces.html": "traceViewerLaunch",
+	};
+	const takeLaunch = (name, page) => {
 		try {
-			const raw = sessionStorage.getItem("harness:queryBuilderLaunch");
-			sessionStorage.removeItem("harness:queryBuilderLaunch");
+			if (!location.pathname.includes(page)) {
+				return null;
+			}
+			const raw = sessionStorage.getItem(`harness:${name}`);
+			sessionStorage.removeItem(`harness:${name}`);
 			return raw === null ? null : JSON.parse(raw);
 		} catch {
 			return null;
@@ -295,7 +303,6 @@
 				logWrite("DELETE", path);
 				return refusalResponse(deleteSeededParent("package", pkg.id));
 			}
-			return jsonResponse(toPackageRecord(pkg));
 		}
 		if (path.startsWith("plugintypes?")) {
 			return jsonResponse({ value: pluginTypes.map(toPluginTypeRecord) });
@@ -314,7 +321,9 @@
 			return jsonResponse({ value: component ? component.layers.map((layer) => toLayerRecord(component, layer)) : [] });
 		}
 		if (path.startsWith("sdkmessageprocessingsteps?")) {
-			return jsonResponse({ value: stepRecords(!path.includes("ishidden/Value eq false")) });
+			const table = path.match(/primaryobjecttypecode eq '([^']+)'/)?.[1];
+			const records = stepRecords(!path.includes("ishidden/Value eq false"));
+			return jsonResponse({ value: table ? records.filter((record) => record.sdkmessagefilterid?.primaryobjecttypecode === table) : records });
 		}
 		if (path === "sdkmessageprocessingsteps" && method === "POST") {
 			const body = JSON.parse(init?.body ?? "{}");
@@ -380,6 +389,9 @@
 		if (path.startsWith("sdkmessageprocessingsteps(")) {
 			const step = pluginSteps.find((candidate) => path.includes(candidate.id));
 			return step ? jsonResponse(toStepRecord(step)) : jsonResponse({ error: { message: "Not found" } }, 404);
+		}
+		if (/^(workflows|callbackregistrations|asyncoperations)\?/.test(path)) {
+			return jsonResponse({ value: [] });
 		}
 		if (path.startsWith("solutions?")) {
 			return SOLUTIONS_REFUSAL ? refusalResponse(SOLUTIONS_REFUSAL) : jsonResponse({ value: solutionRecords(path) });
@@ -711,30 +723,6 @@
 		seedStep(12, guid(4203), "Update", "salesorder", 40, { mode: 1, filteringColumns: ["totalamount", "statecode"], hasActiveLayer: true }),
 		seedStep(13, guid(4203), "Delete", "salesorder", 10),
 	];
-	const toLegacyStep = (step) => {
-		const type = pluginTypeById(step.pluginTypeId);
-		const assembly = pluginAssemblyById(type.assemblyId);
-		return {
-			id: step.id,
-			name: step.name,
-			stage: step.stage,
-			mode: step.mode,
-			rank: step.executionOrder,
-			enabled: step.enabled,
-			isManaged: step.isManaged,
-			filteringAttributes: step.filteringColumns.length > 0 ? step.filteringColumns.join(",") : null,
-			description: step.description,
-			asyncAutoDelete: step.asyncAutoDelete,
-			messageName: step.message,
-			primaryEntity: step.table,
-			pluginTypeId: type.id,
-			pluginTypeName: type.name,
-			pluginTypeFriendlyName: null,
-			assemblyId: assembly.id,
-			assemblyName: assembly.name,
-			assemblyVersion: assembly.version,
-		};
-	};
 	const toRegistrationStep = (step) => ({
 		id: step.id,
 		name: step.name,
@@ -755,6 +743,10 @@
 		hasSecureConfiguration: step.secureConfiguration !== null,
 		images: step.images.map((image) => ({ ...image, columns: [...image.columns] })),
 	});
+	const toStepAssembly = (step) => {
+		const { name, version } = pluginAssemblyById(pluginTypeById(step.pluginTypeId).assemblyId);
+		return { name, version };
+	};
 	const toSecureConfiguration = (step) => {
 		if (!step.secureConfiguration) {
 			return { state: "none" };
@@ -1048,31 +1040,6 @@
 		const component = registrationComponent(id);
 		return component && component.componentName === componentName ? component : null;
 	};
-	const composePackages = () =>
-		pluginPackages.map((pkg) => ({
-			id: pkg.id,
-			name: pkg.name,
-			uniqueName: pkg.uniqueName,
-			version: pkg.version,
-			modifiedOn: pkg.modifiedOn,
-			modifiedBy: pkg.modifiedBy,
-			isManaged: pkg.isManaged,
-			assemblies: pluginAssemblies
-				.filter((assembly) => assembly.packageId === pkg.id)
-				.map((assembly) => ({
-					id: assembly.id,
-					name: assembly.name,
-					version: assembly.version,
-					types: pluginTypes
-						.filter((type) => type.assemblyId === assembly.id)
-						.map((type) => ({
-							id: type.id,
-							typeName: type.name,
-							friendlyName: null,
-							stepCount: pluginSteps.filter((step) => step.pluginTypeId === type.id).length,
-						})),
-				})),
-		}));
 	const recordUpload = (pkg, length) => {
 		const isPackage = pluginPackages.includes(pkg);
 		console.log(isPackage ? "[harness] package upload" : "[harness] assembly upload", pkg.name, length);
@@ -3281,23 +3248,37 @@
 			entityLogicalName: args.entityLogicalName,
 			items: [
 				...pluginSteps
-					.slice(0, 2)
-					.map(toLegacyStep)
+					.filter((step) => step.table === args.entityLogicalName)
 					.map((step) => ({
 						id: step.id,
 						name: step.name,
 						kind: "plugin",
-						messages: [step.messageName],
+						messages: [step.message],
 						stage: step.stage,
 						stageLabel: { 10: "Pre-validation", 20: "Pre-operation", 40: "Post-operation" }[step.stage] ?? null,
 						mode: step.mode === 1 ? "async" : "sync",
-						rank: step.rank,
+						rank: step.executionOrder,
 						enabled: step.enabled,
 						isManaged: step.isManaged,
-						filteringAttributes: step.filteringAttributes ? step.filteringAttributes.split(",") : [],
-						owner: step.pluginTypeName,
-						description: null,
+						filteringAttributes: [...step.filteringColumns],
+						owner: pluginTypeById(step.pluginTypeId).name,
+						description: step.description,
 					})),
+				{
+					id: guid(4999),
+					name: "Contoso.Plugins.Retired: Update of a step the list does not show",
+					kind: "plugin",
+					messages: ["Update"],
+					stage: 40,
+					stageLabel: "Post-operation",
+					mode: "sync",
+					rank: 9,
+					enabled: true,
+					isManaged: false,
+					filteringAttributes: [],
+					owner: "Contoso.Plugins.Retired",
+					description: null,
+				},
 				{
 					id: guid(912),
 					name: "Notify owner on status change",
@@ -3888,6 +3869,7 @@
 					(log) =>
 						(!query.exceptionsOnly || log.exceptionDetails) &&
 						(!query.correlationId || log.correlationId === query.correlationId.toLowerCase()) &&
+						(!query.pluginStepId || log.pluginStepId === query.pluginStepId.toLowerCase()) &&
 						(!query.typeName || log.typeName.toLowerCase().includes(query.typeName.toLowerCase())) &&
 						(!query.messageName || log.messageName.toLowerCase().includes(query.messageName.toLowerCase())) &&
 						(!query.primaryEntity || log.primaryEntity.toLowerCase().includes(query.primaryEntity.toLowerCase()))
@@ -4101,44 +4083,10 @@
 			}
 			return undefined;
 		},
-		"pluginSteps.getSteps": () => pluginSteps.map(toLegacyStep),
-		"pluginSteps.get": (args) => {
-			const step = pluginSteps.find((candidate) => candidate.id === args.id);
-			return step ? toLegacyStep(step) : null;
-		},
-		"pluginSteps.setState": (args) => {
-			args.ids.forEach((id) => {
-				const step = pluginSteps.find((candidate) => candidate.id === id);
-				if (step) {
-					step.enabled = args.enabled;
-				}
-			});
-			return { updated: args.ids.length, failed: [] };
-		},
-		"pluginPackages.list": () => composePackages(),
-		"pluginPackages.get": (args) => composePackages().find((pkg) => pkg.id === args.id) ?? null,
-		"pluginPackages.update": (args) => {
-			const pkg = pluginPackages.find((candidate) => candidate.id === args.id);
-			if (pkg) {
-				recordUpload(pkg, args.content.length);
-			}
-			return { id: args.id };
-		},
-		"pluginPackages.getLayers": (args) => {
-			const pkg = pluginPackages.find((candidate) => candidate.id === args.id);
-			return {
-				componentId: args.id,
-				solutionComponentName: "PluginPackage",
-				componentName: pkg ? pkg.name : null,
-				layers: pkg ? pkg.layers.map((layer) => ({ ...layer })) : [],
-				hasUnmanagedLayer: pkg ? pkg.layers.some((layer) => !layer.isManaged) : false,
-				unavailable: null,
-			};
-		},
 		"pluginRegistration.getRegistration": () => composeRegistration(),
 		"pluginRegistration.getStep": (args) => {
 			const step = pluginSteps.find((candidate) => candidate.id === args.id);
-			return step ? { ...toRegistrationStep(step), secureConfiguration: toSecureConfiguration(step) } : null;
+			return step ? { ...toRegistrationStep(step), assembly: toStepAssembly(step), secureConfiguration: toSecureConfiguration(step) } : null;
 		},
 		"pluginRegistration.getLayers": (args) => {
 			const component = registrationLayers(args.id, args.componentName);
@@ -4261,33 +4209,52 @@
 		},
 	};
 
-	const traceTypes = ["Contoso.Plugins.AccountPreCreate", "Contoso.Plugins.ContactPostUpdate", "Contoso.Workflows.SendNotification"];
-	const traceMessages = ["Create", "Update", "Retrieve", "Delete"];
-	const traceEntities = ["account", "contact", "opportunity"];
+	const traceSources = [
+		...pluginSteps.map((step) => ({
+			pluginStepId: step.id,
+			typeName: pluginTypeById(step.pluginTypeId).name,
+			messageName: step.message,
+			primaryEntity: step.table,
+			operationType: 1,
+			mode: step.mode,
+		})),
+		{
+			pluginStepId: guid(4999),
+			typeName: "Contoso.Plugins.Retired",
+			messageName: "Update",
+			primaryEntity: "account",
+			operationType: 1,
+			mode: 0,
+		},
+		{
+			pluginStepId: null,
+			typeName: "Contoso.Workflows.SendNotification",
+			messageName: "Update",
+			primaryEntity: "opportunity",
+			operationType: 2,
+			mode: 1,
+		},
+	];
 	const traceSamples = Array.from({ length: 60 }, (_, i) => {
 		const correlation = guid(1000 + Math.floor(i / 3));
 		const target = guid(5000 + i);
 		const failed = i % 7 === 0;
 		const started = new Date(Date.now() - i * 90000);
+		const source = traceSources[i % traceSources.length];
 		return {
 			id: guid(2000 + i),
 			createdOn: started.toISOString(),
-			typeName: traceTypes[i % 3],
-			messageName: traceMessages[i % 4],
-			primaryEntity: traceEntities[i % 3],
-			operationType: i % 3 === 2 ? 2 : 1,
-			mode: i % 5 === 0 ? 1 : 0,
+			...source,
 			depth: (i % 3) + 1,
 			correlationId: correlation,
 			requestId: guid(3000 + i),
-			pluginStepId: guid(4000 + (i % 6)),
 			executionStart: started.toISOString(),
 			executionDurationMs: 40 + ((i * 37) % 900),
 			constructorDurationMs: 2 + (i % 9),
 			exceptionDetails: failed
-				? `Unhandled exception: System.InvalidOperationException: Record ${target} is locked by ${guid(501)}\n   at ${traceTypes[i % 3]}.Execute(IServiceProvider serviceProvider)`
+				? `Unhandled exception: System.InvalidOperationException: Record ${target} is locked by ${guid(501)}\n   at ${source.typeName}.Execute(IServiceProvider serviceProvider)`
 				: null,
-			messageBlock: `Entering ${traceTypes[i % 3]}\nTarget: ${traceEntities[i % 3]} ${target}\nCorrelation ${correlation}\nInitiating user ${guid(501)}\nDone in ${40 + ((i * 37) % 900)} ms`,
+			messageBlock: `Entering ${source.typeName}\nTarget: ${source.primaryEntity} ${target}\nCorrelation ${correlation}\nInitiating user ${guid(501)}\nDone in ${40 + ((i * 37) % 900)} ms`,
 			configuration: i % 2 ? "mode=verbose" : null,
 			secureConfiguration: null,
 		};
@@ -4391,7 +4358,9 @@
 			},
 			codeTemplates$: { v: 1 },
 			codeTemplateDefaults: { table: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" },
-			recentAreas: ["utilities.admin", "schema.columns", "investigate.access", "utilities.developer"],
+			recentAreas: (
+				new URLSearchParams(location.search).get("recentAreas") ?? "utilities.admin,schema.columns,investigate.access,utilities.developer"
+			).split(","),
 			schemaVersion: 4,
 			environments: seededEnvironments,
 			environments$: { v: 3 },
@@ -4400,6 +4369,7 @@
 			...(new URLSearchParams(location.search).get("registrationConfirm") === "off"
 				? { settings: { pluginStepsRequireToggleConfirmation: false }, settings$: { v: 1 } }
 				: {}),
+			...(new URLSearchParams(location.search).get("lastArea") ? { lastVisitedArea: new URLSearchParams(location.search).get("lastArea") } : {}),
 			...(new URLSearchParams(location.search).get("registrationSolution")
 				? {
 						registrationSolutions: {
@@ -4412,13 +4382,23 @@
 		},
 		"local"
 	);
+	const launchStep = (parameter) => {
+		const digits = new URLSearchParams(location.search).get(parameter);
+		return digits && /^\d{4}$/.test(digits) ? guid(Number(digits)) : null;
+	};
+	const traceLaunchFilter = () => {
+		const id = launchStep("traceStep");
+		const typeName = new URLSearchParams(location.search).get("traceType");
+		return id ? { filter: { kind: "step", id, label: `Step ${id.slice(-4)}` } } : typeName ? { filter: { kind: "pluginType", typeName } } : {};
+	};
 	const session = makeArea(
 		{
-			traceViewerLaunch: {
+			traceViewerLaunch: takeLaunch("traceViewerLaunch", "harness-traces") ?? {
 				tabId: 1,
 				orgOrigin: "https://org12345.crm.dynamics.com",
 				environmentName: "org12345",
 				launchedAt: new Date().toISOString(),
+				...traceLaunchFilter(),
 			},
 			transporterLaunch: {
 				tabId: 1,
@@ -4438,13 +4418,13 @@
 				environmentId: null,
 				launchedAt: new Date().toISOString(),
 			},
-			pluginRegistrationLaunch: {
+			pluginRegistrationLaunch: takeLaunch("pluginRegistrationLaunch", "harness-plugin-registration") ?? {
 				tabId: 1,
 				environmentId: new URLSearchParams(location.search).get("registrationConnection") === "environment" ? "env-dev" : null,
-				stepId: null,
+				stepId: launchStep("registrationStep"),
 				launchedAt: new Date().toISOString(),
 			},
-			queryBuilderLaunch: takeQueryBuilderLaunch() ?? {
+			queryBuilderLaunch: takeLaunch("queryBuilderLaunch", "harness-query-builder") ?? {
 				tabId: 1,
 				environmentId: new URLSearchParams(location.search).get("queryConnection") === "environment" ? "env-dev" : null,
 				fetchXml:
@@ -4563,10 +4543,11 @@
 					{ id: 3, title: "Active Accounts: Sales Hub", url: "https://org12345.crm.dynamics.com/main.aspx?appid=1&pagetype=entitylist&etn=account" },
 				].filter((tab) => !closedTabs.has(tab.id)),
 			create: async ({ url }) => {
-				if (url.includes("query-builder.html")) {
-					const launch = (await session.get("queryBuilderLaunch")).queryBuilderLaunch;
+				for (const [page, name] of Object.entries(launchKeys)) {
+					const launch = url.includes(page) ? (await session.get(name))[name] : null;
 					if (launch) {
-						sessionStorage.setItem("harness:queryBuilderLaunch", JSON.stringify(launch));
+						sessionStorage.setItem(`harness:${name}`, JSON.stringify(launch));
+						console.log("[harness] launch", name, JSON.stringify(launch));
 					}
 				}
 				const harnessUrl = url

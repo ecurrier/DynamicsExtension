@@ -34,7 +34,9 @@ export const modules: ModuleDefinition[] = [
 export const areasById: Record<string, AreaDefinition> = Object.fromEntries(modules.flatMap((module) => module.areas.map((area) => [area.id, area])));
 
 const LEGACY_AREA_IDS: Record<string, string> = {
-	"pluginsteps.steps": "plugins.steps",
+	"plugins.steps": "plugins.registration",
+	"plugins.packages": "plugins.registration",
+	"pluginsteps.steps": "plugins.registration",
 	"plugintraces.viewer": "plugins.traces",
 	"webapi.update-fields": "webapi.record-columns",
 };
@@ -43,7 +45,9 @@ export const moduleForArea = (areaId: string): ModuleDefinition | undefined => m
 
 export const DEFAULT_AREA = "utilities.admin";
 
-export const resolveArea = (areaId: string | null | undefined): AreaDefinition => {
-	const id = areaId ?? "";
-	return areasById[LEGACY_AREA_IDS[id] ?? id] ?? (areasById[DEFAULT_AREA] as AreaDefinition);
-};
+export const resolveAreaId = (areaId: string): string => LEGACY_AREA_IDS[areaId] ?? areaId;
+
+export const resolveAreaIds = (areaIds: readonly string[]): string[] => [...new Set(areaIds.map(resolveAreaId))];
+
+export const resolveArea = (areaId: string | null | undefined): AreaDefinition =>
+	areasById[resolveAreaId(areaId ?? "")] ?? (areasById[DEFAULT_AREA] as AreaDefinition);

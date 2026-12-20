@@ -75,10 +75,14 @@ export const buildTraceFilter = (query: TraceQuery): string | null => {
 	if (query.exceptionsOnly) {
 		clauses.push("exceptiondetails ne null");
 	}
-	const correlation = query.correlationId?.trim() ?? "";
-	if (correlation && isGuid(correlation)) {
-		clauses.push(`correlationid eq ${normalizeGuid(correlation)}`);
-	}
+	const equalsId = (field: string, value: string | null) => {
+		const id = value?.trim() ?? "";
+		if (isGuid(id)) {
+			clauses.push(`${field} eq ${normalizeGuid(id)}`);
+		}
+	};
+	equalsId("correlationid", query.correlationId);
+	equalsId("pluginstepid", query.pluginStepId);
 	return clauses.length > 0 ? clauses.join(" and ") : null;
 };
 

@@ -3,14 +3,14 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useState } from "react";
 
 import { pageKeys, usePageQuery } from "@/messaging/client";
-import { areasById, moduleForArea, modules, resolveArea } from "@/modules";
+import { areasById, moduleForArea, modules, resolveArea, resolveAreaId } from "@/modules";
 import { ImpersonationIndicator } from "@/modules/impersonation";
 import { AppNavDrawer, AppShell, FailureBanner, HostAccessBanner, TabRecoveryBanner } from "@/shared/components";
 import { describeTab, focusTab, openPinnedWindow, openSidePanel, sidePanelSupported, type TabSummary } from "@/shared/extension";
 import { useAsyncAction, usePopupLaunch } from "@/shared/hooks";
 import { resolveOrgOrigin, tabTooltip } from "@/shared/lib";
 import { useBannerStore, useNavigationStore, useSessionStore } from "@/shared/stores";
-import { openWorkspaceInTab, useAreaLauncher, WorkspaceOutlet } from "@/workspaces";
+import { openWorkspaceInTab, useAreaLauncher, WORKSPACE_LABELS, WorkspaceOutlet } from "@/workspaces";
 
 import { AreaOutlet } from "./AreaOutlet";
 import { useSessionBootstrap, useTabRecovery } from "./useSessionBootstrap";
@@ -30,6 +30,7 @@ export const App = () => {
 	const drawerOpen = useNavigationStore((state) => state.drawerOpen);
 	const recentAreaIds = useNavigationStore((state) => state.recentAreaIds);
 	const workspace = useNavigationStore((state) => state.workspace);
+	const previousWorkspace = useNavigationStore((state) => state.previousWorkspaces.at(-1));
 	const navigate = useNavigationStore((state) => state.navigate);
 	const rememberArea = useNavigationStore((state) => state.rememberArea);
 	const setDrawerOpen = useNavigationStore((state) => state.setDrawerOpen);
@@ -48,7 +49,8 @@ export const App = () => {
 
 	/** Selecting a `fit: "workspace"` Area opens that Workspace, with no launcher screen in between. */
 	const goToArea = useCallback(
-		(areaId: string, utilityId?: string) => {
+		(requestedId: string, utilityId?: string) => {
+			const areaId = resolveAreaId(requestedId);
 			const target = areasById[areaId];
 			if (target?.fit === "workspace" && target.workspace) {
 				const workspaceTarget = target.workspace;
@@ -130,7 +132,7 @@ export const App = () => {
 				onOpenNav={() => setDrawerOpen(true)}
 				onBack={workspace ? closeWorkspace : undefined}
 				onOpenInTab={workspace ? () => void openTool.run(() => openWorkspaceInTab(workspace)) : undefined}
-				backLabel={`Back to ${area.label}`}
+				backLabel={`Back to ${previousWorkspace ? WORKSPACE_LABELS[previousWorkspace.id] : area.label}`}
 				onRefresh={() => {
 					if (tabId !== null) {
 						void queryClient.invalidateQueries({ queryKey: pageKeys.tab(tabId) });

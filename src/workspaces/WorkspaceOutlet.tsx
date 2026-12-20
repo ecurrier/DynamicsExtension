@@ -34,7 +34,7 @@ export const WorkspaceOutlet = ({ workspace }: WorkspaceOutletProps) => (
 		{workspace.id === "data-transporter" ? <HostedTransporter launch={workspace.launch} /> : null}
 		{workspace.id === "plugin-traces" ? (
 			<PageRequirementGate requires="model-driven-app">
-				<TraceViewer launch={workspace.launch} />
+				<TraceViewer key={workspace.launch.launchedAt} launch={workspace.launch} />
 			</PageRequirementGate>
 		) : null}
 		{workspace.id === "results-viewer" ? <ResultsViewer share={workspace.share} /> : null}

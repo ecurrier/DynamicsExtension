@@ -130,6 +130,7 @@ export const SETTING_DEFINITIONS: SettingDefinition[] = [
 		section: "Plug-ins",
 		title: "Enable or Disable Steps",
 		label: "Require confirmation before enabling or disabling plug-in steps",
-		tooltip: "When enabled, a confirmation dialog appears before plug-in steps are switched on or off for every user",
+		tooltip:
+			"When enabled, a confirmation dialog appears before Plug-in Registration or the Trace Viewer enables or disables a plug-in step for every user",
 	},
 ];

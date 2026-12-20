@@ -2,11 +2,15 @@ import { describe, expect, it } from "vitest";
 
 import { FEEDBACK_AREA_ID } from "@/shared/lib";
 
-import { areasById, DEFAULT_AREA, modules, resolveArea } from "./registry";
+import { areasById, DEFAULT_AREA, modules, resolveArea, resolveAreaIds } from "./registry";
 
 describe("resolveArea", () => {
 	it("sends a remembered Update Fields Area to Record Columns", () => {
 		expect(resolveArea("webapi.update-fields").id).toBe("webapi.record-columns");
+	});
+
+	it.each(["plugins.steps", "plugins.packages", "pluginsteps.steps"])("sends a remembered %s to Plug-in Registration", (areaId) => {
+		expect(resolveArea(areaId).id).toBe("plugins.registration");
 	});
 
 	it("falls back to the default Area for unknown ids", () => {
@@ -15,7 +19,21 @@ describe("resolveArea", () => {
 	});
 });
 
+describe("resolveAreaIds", () => {
+	it("lists Plug-in Registration once for the recent Areas it replaces, and keeps the order", () => {
+		expect(resolveAreaIds(["plugins.packages", "utilities.admin", "plugins.steps", "plugins.registration", "plugins.traces"])).toEqual([
+			"plugins.registration",
+			"utilities.admin",
+			"plugins.traces",
+		]);
+	});
+});
+
 describe("the Area registry", () => {
+	it("has two Areas in the Plug-ins Module", () => {
+		expect(modules.find((module) => module.id === "plugins")?.areas.map((area) => area.id)).toEqual(["plugins.registration", "plugins.traces"]);
+	});
+
 	it("gives every Area either a component or a Workspace to open", () => {
 		for (const module of modules) {
 			for (const area of module.areas) {

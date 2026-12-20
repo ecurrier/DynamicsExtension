@@ -13,6 +13,7 @@ export interface NavigationState {
 	highlightedUtilityId: string | null;
 	drawerOpen: boolean;
 	workspace: WorkspaceLaunch | null;
+	previousWorkspaces: WorkspaceLaunch[];
 	navigate: (areaId: string, utilityId?: string) => void;
 	/** Records an Area in the recent list without going to it, for an Area that opens a Workspace. */
 	rememberArea: (areaId: string) => void;
@@ -28,9 +29,10 @@ export const useNavigationStore = create<NavigationState>()((set, get) => ({
 	highlightedUtilityId: null,
 	drawerOpen: false,
 	workspace: null,
+	previousWorkspaces: [],
 	navigate: (areaId, utilityId) => {
 		const recentAreaIds = [areaId, ...get().recentAreaIds.filter((id) => id !== areaId)].slice(0, RECENT_AREA_LIMIT);
-		set({ currentAreaId: areaId, recentAreaIds, highlightedUtilityId: utilityId ?? null, drawerOpen: false, workspace: null });
+		set({ currentAreaId: areaId, recentAreaIds, highlightedUtilityId: utilityId ?? null, drawerOpen: false, workspace: null, previousWorkspaces: [] });
 		// A banner that follows the user to another screen is only a slower toast.
 		useBannerStore.getState().clearBanner();
 		void lastVisitedAreaItem.setValue(areaId);
@@ -45,11 +47,14 @@ export const useNavigationStore = create<NavigationState>()((set, get) => ({
 	clearHighlightedUtility: () => set({ highlightedUtilityId: null }),
 	setDrawerOpen: (drawerOpen) => set({ drawerOpen }),
 	openWorkspace: (workspace) => {
-		set({ workspace, drawerOpen: false });
+		const { workspace: current, previousWorkspaces } = get();
+		const previous = current ? [...previousWorkspaces, current].filter(({ id }) => id !== workspace.id) : [];
+		set({ workspace, previousWorkspaces: previous, drawerOpen: false });
 		useBannerStore.getState().clearBanner();
 	},
 	closeWorkspace: () => {
-		set({ workspace: null });
+		const { previousWorkspaces } = get();
+		set({ workspace: previousWorkspaces.at(-1) ?? null, previousWorkspaces: previousWorkspaces.slice(0, -1) });
 		useBannerStore.getState().clearBanner();
 	},
 }));

@@ -163,7 +163,7 @@ describe("stepStateRun", () => {
 });
 
 describe("stepStateConfirmation", () => {
-	it("uses the wording of the Steps Area for one step", () => {
+	it("says what the change does to one step", () => {
 		expect(stepStateConfirmation({ steps: [{ isManaged: false }], enabled: false, targetName: "this environment" })).toEqual({
 			title: "Disable 1 step?",
 			effect: "Disabled steps stop running for every user in this environment as soon as the change is saved.",
