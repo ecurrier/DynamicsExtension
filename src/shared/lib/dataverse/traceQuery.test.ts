@@ -23,6 +23,7 @@ describe("buildTraceQuery", () => {
 				primaryEntity: "account",
 				exceptionsOnly: true,
 				correlationId: "{11111111-1111-4111-8111-111111111111}",
+				pluginStepId: "{AAAAAAAA-2222-4222-8222-222222222222}",
 			})
 		).toBe(
 			[
@@ -33,12 +34,13 @@ describe("buildTraceQuery", () => {
 				"contains(primaryentity,'account')",
 				"exceptiondetails ne null",
 				"correlationid eq 11111111-1111-4111-8111-111111111111",
+				"pluginstepid eq aaaaaaaa-2222-4222-8222-222222222222",
 			].join(" and ")
 		);
 	});
 
-	it("ignores blank text, invalid dates, and non-guid correlation ids", () => {
-		expect(buildTraceFilter({ ...DEFAULT_TRACE_QUERY, from: "not a date", typeName: "   ", correlationId: "abc" })).toBeNull();
+	it("ignores blank text, invalid dates, and ids that are not a GUID", () => {
+		expect(buildTraceFilter({ ...DEFAULT_TRACE_QUERY, from: "not a date", typeName: "   ", correlationId: "abc", pluginStepId: "4002" })).toBeNull();
 	});
 });
 

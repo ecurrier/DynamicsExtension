@@ -2,6 +2,7 @@ import { browser } from "wxt/browser";
 
 import { openExtensionPage } from "@/shared/extension";
 import {
+	pluginRegistrationLaunchItem,
 	queryBuilderLaunchItem,
 	resultsShareItem,
 	schemaToolsLaunchItem,
@@ -28,6 +29,8 @@ const persistLaunch = (workspace: WorkspaceLaunch): Promise<void> => {
 			return schemaToolsLaunchItem.setValue(workspace.launch);
 		case "query-builder":
 			return queryBuilderLaunchItem.setValue(workspace.launch);
+		case "plugin-registration":
+			return pluginRegistrationLaunchItem.setValue(workspace.launch);
 	}
 };
 

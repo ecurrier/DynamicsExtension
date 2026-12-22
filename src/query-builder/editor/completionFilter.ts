@@ -1,10 +1,10 @@
+import { rankPickerOptions, type SearchPickerOption } from "@/shared/lib";
 import { type QueryMetadata, type TableLookup } from "@/shared/lib/fetchxml";
 
-import { type PickerOption, rankPickerOptions } from "../lib";
 import { type CompletionApply, type CompletionItem } from "./completions";
 
 export const filterCompletionItems = (items: readonly CompletionItem[], typed: string): readonly CompletionItem[] => {
-	const options = items.map((item, index): PickerOption => ({
+	const options = items.map((item, index): SearchPickerOption => ({
 		value: String(index),
 		text: item.label,
 		...(item.detail ? { secondary: item.detail } : {}),

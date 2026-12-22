@@ -99,10 +99,10 @@ const modules: ModuleDefinition[] = [
 		order: 5,
 		areas: [
 			{
-				id: "plugins.steps",
-				label: "Steps",
-				breadcrumb: ["Plug-ins", "Steps"],
-				tooltip: "Enable or disable plug-in steps, grouped by assembly and plug-in type",
+				id: "plugins.registration",
+				label: "Registration",
+				breadcrumb: ["Plug-ins", "Registration"],
+				tooltip: "Read and change Packages, Assemblies, Plug-in Types, Plug-in Steps and Images",
 				component,
 			},
 			{
@@ -160,7 +160,7 @@ describe("searchNav", () => {
 	});
 
 	it("ignores hyphens in labels and module names", () => {
-		expect(keys("plugin")).toEqual(["plugins.steps", "plugins.traces"]);
+		expect(keys("plugin")).toEqual(["plugins.registration", "plugins.traces"]);
 		expect(keys("crosstable")).toEqual(["schema.columns"]);
 	});
 
@@ -201,6 +201,10 @@ describe("searchNav over the registry", () => {
 				expect(searchNav(registryModules, area.label, 100).hits.map((hit) => hit.key)).toContain(area.id);
 			}
 		}
+	});
+
+	it.each(["steps", "packages", "nupkg", "assembly", "register", "image"])("finds Plug-in Registration first for %s", (query) => {
+		expect(searchNav(registryModules, query).hits[0]?.key).toBe("plugins.registration");
 	});
 
 	it("finds every Utility by its title", () => {

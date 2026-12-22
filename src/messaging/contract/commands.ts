@@ -6,6 +6,7 @@ import {
 	type AttributeSearchRequest,
 	type AuditDetail,
 	type AuditDetailRequest,
+	type BuildUpdate,
 	type BusinessUnit,
 	type ClearEnvironmentVariableValueRequest,
 	type CodegenChoice,
@@ -28,15 +29,13 @@ import {
 	type FormDiagnostics,
 	type FormState,
 	type GeneratedUrls,
+	type ImageCreate,
+	type ImageUpdate,
+	type MessageTables,
 	type NamedFetchXml,
 	type PageContext,
+	type PackageCreate,
 	type PageTarget,
-	type PluginPackage,
-	type PluginPackageUpdate,
-	type PluginPackageUpdateResult,
-	type PluginStep,
-	type PluginStepStateChange,
-	type PluginStepStateResult,
 	type PluginTraceLog,
 	type PolymorphicLookup,
 	type PrivilegeDepth,
@@ -55,6 +54,10 @@ import {
 	type RecordSearchRequest,
 	type RecordSearchResult,
 	type RecordSnapshot,
+	type Registration,
+	type RegistrationLayersRequest,
+	type RegistrationSolution,
+	type RegistrationStepDetails,
 	type RestoreFormStateRequest,
 	type RestoreFormStateResult,
 	type RetrievePageRequest,
@@ -64,6 +67,9 @@ import {
 	type RolePrivilege,
 	type SavedView,
 	type SaveRecordRequest,
+	type SecureConfigurationCreate,
+	type SecureConfigurationRemoval,
+	type SecureConfigurationUpdate,
 	type SecurityRole,
 	type SecurityRoleAssignment,
 	type SessionSnapshot,
@@ -71,8 +77,17 @@ import {
 	type Solution,
 	type SolutionLayerRequest,
 	type SolutionLayers,
+	type StepCreate,
+	type StepDeletion,
+	type StepMessage,
+	type StepSolution,
+	type StepSolutionAddition,
+	type StepStateChange,
+	type StepStateResult,
+	type StepUpdate,
 	type SystemForm,
 	type SystemUser,
+	type TableMessage,
 	type TableAutomation,
 	type TableMetadata,
 	type TargetRequest,
@@ -155,13 +170,31 @@ export interface CommandMap {
 		kind: "mutation";
 	};
 	"environmentVariables.clearValue": { args: ClearEnvironmentVariableValueRequest; result: void; kind: "mutation" };
-	"pluginSteps.getSteps": { args: void; result: PluginStep[]; kind: "query" };
-	"pluginSteps.get": { args: { id: string }; result: PluginStep | null; kind: "query" };
-	"pluginSteps.setState": { args: PluginStepStateChange; result: PluginStepStateResult; kind: "mutation" };
-	"pluginPackages.list": { args: void; result: PluginPackage[]; kind: "query" };
-	"pluginPackages.get": { args: { id: string }; result: PluginPackage | null; kind: "query" };
-	"pluginPackages.update": { args: PluginPackageUpdate; result: PluginPackageUpdateResult; kind: "mutation" };
-	"pluginPackages.getLayers": { args: { id: string }; result: SolutionLayers; kind: "query" };
+	"pluginRegistration.getRegistration": { args: void; result: Registration; kind: "query" };
+	"pluginRegistration.getStep": { args: { id: string }; result: RegistrationStepDetails | null; kind: "query" };
+	"pluginRegistration.getLayers": { args: RegistrationLayersRequest; result: SolutionLayers; kind: "query" };
+	"pluginRegistration.setStepState": { args: StepStateChange; result: StepStateResult; kind: "mutation" };
+	"pluginRegistration.createStep": { args: StepCreate; result: { id: string }; kind: "mutation" };
+	"pluginRegistration.updateStep": { args: StepUpdate; result: void; kind: "mutation" };
+	"pluginRegistration.deleteStep": { args: { id: string }; result: StepDeletion; kind: "mutation" };
+	"pluginRegistration.createSecureConfiguration": { args: SecureConfigurationCreate; result: { id: string }; kind: "mutation" };
+	"pluginRegistration.updateSecureConfiguration": { args: SecureConfigurationUpdate; result: void; kind: "mutation" };
+	"pluginRegistration.deleteSecureConfiguration": { args: SecureConfigurationRemoval; result: void; kind: "mutation" };
+	"pluginRegistration.createImage": { args: ImageCreate; result: { id: string }; kind: "mutation" };
+	"pluginRegistration.updateImage": { args: ImageUpdate; result: void; kind: "mutation" };
+	"pluginRegistration.deleteImage": { args: { id: string }; result: void; kind: "mutation" };
+	"pluginRegistration.listMessages": { args: void; result: StepMessage[]; kind: "query" };
+	"pluginRegistration.listMessagesForTable": { args: { table: string }; result: TableMessage[]; kind: "query" };
+	"pluginRegistration.listTablesForMessage": { args: { messageId: string }; result: MessageTables; kind: "query" };
+	"pluginRegistration.listSolutions": { args: void; result: RegistrationSolution[]; kind: "query" };
+	"pluginRegistration.getStepSolutions": { args: { id: string }; result: StepSolution[]; kind: "query" };
+	"pluginRegistration.addStepToSolution": { args: StepSolutionAddition; result: void; kind: "mutation" };
+	"pluginRegistration.registerPackage": { args: PackageCreate; result: { id: string }; kind: "mutation" };
+	"pluginRegistration.updatePackage": { args: BuildUpdate; result: void; kind: "mutation" };
+	"pluginRegistration.updateAssembly": { args: BuildUpdate; result: void; kind: "mutation" };
+	"pluginRegistration.deletePackage": { args: { id: string }; result: void; kind: "mutation" };
+	"pluginRegistration.deleteAssembly": { args: { id: string }; result: void; kind: "mutation" };
+	"pluginRegistration.deletePluginType": { args: { id: string }; result: void; kind: "mutation" };
 	"transport.listEntities": { args: void; result: EntitySummary[]; kind: "query" };
 	"transport.listViews": { args: { entityLogicalName: string }; result: SavedView[]; kind: "query" };
 	"transport.getEntityMetadata": { args: { logicalName: string }; result: TransportEntityMetadata; kind: "query" };

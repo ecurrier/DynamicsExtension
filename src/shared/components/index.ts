@@ -21,6 +21,7 @@ export * from "./MultiSelectPicker";
 export * from "./PageRequirementGate";
 export * from "./RecordLookup";
 export * from "./SearchField";
+export * from "./SearchPicker";
 export * from "./StepExplainer";
 export * from "./TabRecoveryBanner";
 export * from "./TaskCard";

@@ -18,6 +18,7 @@ for (const [source, target] of [
 	["security-tools.html", "harness-security.html"],
 	["schema-tools.html", "harness-schema.html"],
 	["query-builder.html", "harness-query-builder.html"],
+	["plugin-registration.html", "harness-plugin-registration.html"],
 ]) {
 	const html = readFileSync(join(output, source), "utf8").replace('<script type="module"', '<script src="./chrome-shim.js"></script><script type="module"');
 	writeFileSync(join(output, target), html);

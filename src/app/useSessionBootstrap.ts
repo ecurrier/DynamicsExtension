@@ -3,7 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import { browser } from "wxt/browser";
 
 import { ensurePageBridge, invoke, pageKeys } from "@/messaging/client";
-import { DEFAULT_AREA, resolveArea } from "@/modules";
+import { resolveAreaIds, DEFAULT_AREA, resolveArea } from "@/modules";
 import { getActiveTab, getTabById, listOrgTabs, type PopupLaunch, readPopupLaunch } from "@/shared/extension";
 import { isOrgUrl } from "@/shared/lib";
 import { lastVisitedAreaItem, recentAreasItem, settingsItem } from "@/shared/storage";
@@ -39,7 +39,7 @@ const resolveInitialArea = async (): Promise<string> => {
 const readRecentAreas = async (): Promise<string[]> => {
 	try {
 		const stored = await recentAreasItem.getValue();
-		return Array.isArray(stored) ? stored.filter((id): id is string => typeof id === "string") : [];
+		return Array.isArray(stored) ? resolveAreaIds(stored.filter((id): id is string => typeof id === "string")) : [];
 	} catch {
 		return [];
 	}

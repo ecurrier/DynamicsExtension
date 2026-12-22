@@ -2,7 +2,8 @@ import { Button, Checkbox, Dropdown, makeStyles, mergeClasses, Option, Switch, T
 import { ArrowSortDown16Regular, ArrowSortUp16Regular } from "@fluentui/react-icons";
 import { type ReactNode } from "react";
 
-import { type PickerOption } from "../lib";
+import { type SearchPickerOption } from "@/shared/lib";
+
 import { useInPane } from "./EditingContext";
 import { fittedControl } from "./measureText";
 
@@ -152,7 +153,7 @@ export const Flag = ({ name, checked, onChange }: FlagProps) => {
 interface MultiPickerProps {
 	label: string;
 	values: readonly string[];
-	options: readonly PickerOption[];
+	options: readonly SearchPickerOption[];
 	onChange: (values: string[]) => void;
 }
 

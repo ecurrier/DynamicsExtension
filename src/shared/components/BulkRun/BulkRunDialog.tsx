@@ -1,8 +1,9 @@
 import { Button, Dialog, DialogActions, DialogBody, DialogContent, DialogSurface, DialogTitle, makeStyles } from "@fluentui/react-components";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
+import { useReturnFocus } from "@/shared/hooks/useReturnFocus";
 import { bulkRunProgress, retryPlan, runBulkPlan } from "@/shared/lib";
-import { type BulkRunItem, type BulkRunPlan, type BulkRunProgress, type BulkRunResult } from "@/shared/types";
+import { type BulkRunExecute, type BulkRunPlan, type BulkRunProgress, type BulkRunResult } from "@/shared/types";
 
 import { BulkRunPreview } from "./BulkRunPreview";
 import { BulkRunProgressView } from "./BulkRunProgressView";
@@ -18,20 +19,41 @@ type Step = "preview" | "running" | "result";
 
 interface BulkRunDialogProps<TArgs> {
 	plan: BulkRunPlan<TArgs> | null;
-	execute: (item: BulkRunItem<TArgs>) => Promise<void>;
+	execute: BulkRunExecute<TArgs>;
+	summary?: string;
 	warning?: string;
+	confirmLabel?: string;
 	concurrency?: number;
 	onClose: () => void;
 	onFinished?: (result: BulkRunResult<TArgs>) => void;
+	onClosed?: () => void;
 }
 
-export const BulkRunDialog = <TArgs,>({ plan, execute, warning, concurrency, onClose, onFinished }: BulkRunDialogProps<TArgs>) => {
+export const BulkRunDialog = <TArgs,>({
+	plan,
+	execute,
+	summary,
+	warning,
+	confirmLabel,
+	concurrency,
+	onClose,
+	onFinished,
+	onClosed,
+}: BulkRunDialogProps<TArgs>) => {
 	const styles = useStyles();
 	const [step, setStep] = useState<Step>("preview");
 	const [activePlan, setActivePlan] = useState<BulkRunPlan<TArgs> | null>(null);
 	const [progress, setProgress] = useState<BulkRunProgress>(bulkRunProgress(0, 0));
 	const [result, setResult] = useState<BulkRunResult<TArgs> | null>(null);
 	const abort = useRef<AbortController | null>(null);
+	const mainButton = useRef<HTMLButtonElement>(null);
+	const { onFocus, returnFocus } = useReturnFocus();
+
+	useEffect(() => {
+		if (step !== "preview") {
+			mainButton.current?.focus();
+		}
+	}, [step]);
 
 	const current = activePlan ?? plan;
 
@@ -47,9 +69,11 @@ export const BulkRunDialog = <TArgs,>({ plan, execute, warning, concurrency, onC
 			signal: controller.signal,
 			onProgress: (completed, total) => setProgress(bulkRunProgress(completed, total)),
 		});
-		abort.current = null;
-		setResult(outcome);
-		setStep("result");
+		if (abort.current === controller) {
+			abort.current = null;
+			setResult(outcome);
+			setStep("result");
+		}
 		onFinished?.(outcome);
 	};
 
@@ -65,13 +89,23 @@ export const BulkRunDialog = <TArgs,>({ plan, execute, warning, concurrency, onC
 	const retry = result ? retryPlan(result) : null;
 
 	return (
-		<Dialog open={plan !== null} onOpenChange={(_, data) => (data.open ? undefined : close())}>
-			<DialogSurface className={styles.surface}>
+		<Dialog
+			open={plan !== null}
+			surfaceMotion={{
+				onMotionFinish: (_, data) => {
+					if (data.direction === "exit") {
+						returnFocus();
+						onClosed?.();
+					}
+				},
+			}}
+			onOpenChange={(_, data) => (data.open ? undefined : close())}>
+			<DialogSurface className={styles.surface} onFocus={onFocus}>
 				<DialogBody>
 					<DialogTitle>{current?.title ?? "Apply changes"}</DialogTitle>
 					<DialogContent>
 						{current === null ? null : step === "preview" ? (
-							<BulkRunPreview plan={current} warning={warning} />
+							<BulkRunPreview plan={current} summary={summary} warning={warning} />
 						) : step === "running" ? (
 							<BulkRunProgressView progress={progress} action={current.action} />
 						) : result ? (
@@ -85,11 +119,11 @@ export const BulkRunDialog = <TArgs,>({ plan, execute, warning, concurrency, onC
 									Cancel
 								</Button>
 								<Button appearance="primary" disabled={!current || current.items.length === 0} onClick={() => void (current && start(current))}>
-									{current ? `${current.action} ${current.items.length}` : "Apply"}
+									{confirmLabel ?? (current ? `${current.action} ${current.items.length}` : "Apply")}
 								</Button>
 							</>
 						) : step === "running" ? (
-							<Button appearance="secondary" onClick={() => abort.current?.abort()}>
+							<Button key="stop" ref={mainButton} appearance="secondary" onClick={() => abort.current?.abort()}>
 								Stop
 							</Button>
 						) : (
@@ -99,7 +133,7 @@ export const BulkRunDialog = <TArgs,>({ plan, execute, warning, concurrency, onC
 										Retry {retry.items.length} unfinished
 									</Button>
 								) : null}
-								<Button appearance="primary" onClick={close}>
+								<Button key="close" ref={mainButton} appearance="primary" onClick={close}>
 									Close
 								</Button>
 							</>

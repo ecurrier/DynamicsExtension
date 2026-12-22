@@ -27,7 +27,14 @@ export interface QueryBuilderLaunch {
 	launchedAt: string;
 }
 
-export type WorkspaceId = "data-transporter" | "plugin-traces" | "results-viewer" | "security-tools" | "schema-tools" | "query-builder";
+export interface PluginRegistrationLaunch {
+	tabId: number | null;
+	environmentId: string | null;
+	stepId: string | null;
+	launchedAt: string;
+}
+
+export type WorkspaceId = "data-transporter" | "plugin-traces" | "results-viewer" | "security-tools" | "schema-tools" | "query-builder" | "plugin-registration";
 
 export type WorkspaceTarget = "window" | "tab";
 
@@ -37,4 +44,5 @@ export type WorkspaceLaunch =
 	| { id: "results-viewer"; share: ResultsShare }
 	| { id: "security-tools"; launch: SecurityToolsLaunch }
 	| { id: "schema-tools"; launch: SchemaToolsLaunch }
-	| { id: "query-builder"; launch: QueryBuilderLaunch };
+	| { id: "query-builder"; launch: QueryBuilderLaunch }
+	| { id: "plugin-registration"; launch: PluginRegistrationLaunch };

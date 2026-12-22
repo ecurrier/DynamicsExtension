@@ -1,4 +1,4 @@
-import { type BulkRunItem, type BulkRunOutcome, type BulkRunPlan, type BulkRunResult } from "@/shared/types";
+import { type BulkRunExecute, type BulkRunOutcome, type BulkRunPlan, type BulkRunResult } from "@/shared/types";
 
 import { describeError } from "../errors";
 
@@ -12,7 +12,7 @@ export interface RunBulkPlanOptions {
 
 export const runBulkPlan = async <TArgs>(
 	plan: BulkRunPlan<TArgs>,
-	execute: (item: BulkRunItem<TArgs>) => Promise<void>,
+	execute: BulkRunExecute<TArgs>,
 	options: RunBulkPlanOptions = {}
 ): Promise<BulkRunResult<TArgs>> => {
 	const total = plan.items.length;
@@ -28,8 +28,8 @@ export const runBulkPlan = async <TArgs>(
 				outcomes[index] = { id: item.id, kind: "skipped", message: "Stopped before this ran" };
 			} else {
 				try {
-					await execute(item);
-					outcomes[index] = { id: item.id, kind: "succeeded", message: null };
+					const note = await execute(item);
+					outcomes[index] = { id: item.id, kind: note?.kind ?? "succeeded", message: note?.message ?? null };
 				} catch (error) {
 					outcomes[index] = { id: item.id, kind: "failed", message: describeError(error) };
 				}

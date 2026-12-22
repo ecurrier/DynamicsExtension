@@ -11,7 +11,7 @@ export interface EnvironmentHttpOptions {
 	timeoutMs?: number;
 }
 
-export const environmentOrigin = (environment: Environment): string => {
+const environmentOrigin = (environment: Environment): string => {
 	try {
 		return new URL(environment.modelDrivenAppUrl.trim()).origin;
 	} catch {

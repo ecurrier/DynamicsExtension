@@ -37,7 +37,7 @@ A Power Automate cloud flow, and the Dialect whose output is pasted into one: Li
 _Avoid_: Automation (that is the wider term), workflow, Logic App
 
 **Workspace**:
-A full-window experience for one long-running job: the Data Transporter, the Trace Viewer, the Results Viewer, the Query Builder, Schema Tools, and Security Tools. It opens in its own browser tab, or, when Power Tools is pinned in a window, fills that window in place of the Areas until the user goes back. From the side panel it always opens in a tab, because a Workspace cannot be read at panel width. An Area whose width tier is "workspace" opens one directly when the user selects it in the navigation drawer; the Results Viewer is the exception, launched from the Retrieve Records results footer.
+A full-window experience for one long-running job: the Data Transporter, the Trace Viewer, the Results Viewer, the Query Builder, Plug-in Registration, Schema Tools, and Security Tools. It opens in its own browser tab, or, when Power Tools is pinned in a window, fills that window in place of the Areas until the user goes back. From the side panel it always opens in a tab, because a Workspace cannot be read at panel width. An Area whose width tier is "workspace" opens one directly when the user selects it in the navigation drawer; the Results Viewer is the exception, launched from the Retrieve Records results footer.
 _Avoid_: Tool page, full-page tool, viewer tab, standalone page
 
 **Query**:
@@ -67,6 +67,10 @@ _Avoid_: Diff, sync check, Role Compare (that compares Security Roles)
 **Match Key**:
 What a Comparison pairs Records by: the primary key, or Columns the user chooses when the two Environments do not share GUIDs.
 _Avoid_: Join key, identity, alternate key (that is a platform feature a Match Key may happen to use)
+
+**Plug-in Registration**:
+The Workspace where a Registration is read and changed over one Connection.
+_Avoid_: Plugin Registration Tool, PRT (that is another product), plug-in manager
 
 **Page Context**:
 The kind of Power Platform surface the active tab is showing: a model-driven app or a Power Pages portal.
@@ -184,7 +188,23 @@ _Avoid_: Process, trigger, logic, side effect
 
 **Plug-in Step**:
 A single registered plug-in execution, described by its message, stage, mode, and filtering columns.
-_Avoid_: SDK message processing step, registration, handler
+_Avoid_: SDK message processing step, registration (that is the whole set), handler
+
+**Registration**:
+Everything an Environment has registered for plug-ins: its Packages, Assemblies, Plug-in Types, Plug-in Steps, and Images.
+_Avoid_: Plug-in configuration, deployment, registration for a single Plug-in Step
+
+**Register** and **Unregister**:
+To add a Package, Assembly, Plug-in Type, Plug-in Step or Image to an Environment's Registration, and to remove one together with everything registered under it.
+_Avoid_: Deploy, install, publish; delete for anything that has parts under it
+
+**Run Order**:
+The sequence in which the platform runs the Plug-in Steps of one message on one Table: by stage, then synchronous before asynchronous, then by execution order.
+_Avoid_: Pipeline order, rank (that is one step's execution order number), priority
+
+**Image**:
+A copy of a Record's Columns that the platform hands a Plug-in Step, taken before the operation (a pre-image) or after it (a post-image).
+_Avoid_: Snapshot, entity image
 
 **Package**:
 A NuGet package registered in an Environment that carries one or more Assemblies, and the unit a new build is uploaded to.

@@ -13,6 +13,7 @@ const useStyles = makeStyles({
 		display: "flex",
 		flexDirection: "column",
 		gap: "12px",
+		boxSizing: "border-box",
 		minWidth: "260px",
 		maxWidth: "min(360px, 90vw)",
 	},
@@ -30,6 +31,13 @@ const useStyles = makeStyles({
 		display: "flex",
 		flexDirection: "column",
 		gap: "12px",
+		minHeight: 0,
+		overflowY: "auto",
+		margin: "-2px",
+		padding: "2px",
+		"& > *": {
+			flexShrink: 0,
+		},
 	},
 	footer: {
 		display: "flex",
@@ -54,7 +62,7 @@ export const FilterPanel = ({ count, children, onClear, onApply, applyLabel = "A
 	const styles = useStyles();
 	const [open, setOpen] = useState(false);
 	return (
-		<Popover open={open} onOpenChange={(_, data) => setOpen(data.open)} positioning="below-end" trapFocus>
+		<Popover open={open} onOpenChange={(_, data) => setOpen(data.open)} positioning={{ position: "below", align: "end", autoSize: "height" }} trapFocus>
 			<PopoverTrigger disableButtonEnhancement>
 				<Button className={styles.trigger} icon={<Filter20Regular />} aria-label={count === 0 ? "Filters" : `Filters, ${count} set`}>
 					Filters

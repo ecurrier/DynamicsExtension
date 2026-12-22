@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { areaWorkspaceLaunch } from "./areaLaunch";
+import { areaWorkspaceLaunch, registeredStepLaunch, tracesLaunch } from "./areaLaunch";
 
 const context = {
 	tabId: 7,
@@ -58,7 +58,52 @@ describe("areaWorkspaceLaunch", () => {
 		});
 	});
 
+	it("opens Plug-in Registration on the page's tab with no step to arrive at", () => {
+		expect(areaWorkspaceLaunch({ id: "plugin-registration" }, context)).toEqual({
+			id: "plugin-registration",
+			launch: { tabId: 7, environmentId: null, stepId: null, launchedAt: context.now },
+		});
+	});
+
+	it("opens Plug-in Registration with no tab, because it can read a saved Environment", () => {
+		expect(areaWorkspaceLaunch({ id: "plugin-registration" }, { ...context, tabId: null, pageReady: false })).toEqual({
+			id: "plugin-registration",
+			launch: { tabId: null, environmentId: null, stepId: null, launchedAt: context.now },
+		});
+	});
+
 	it("refuses the Results Viewer,which opens from a results footer and not from navigation", () => {
 		expect(areaWorkspaceLaunch({ id: "results-viewer" }, context)).toBeNull();
+	});
+});
+
+describe("registeredStepLaunch", () => {
+	const stepId = "00000000-0000-4000-8000-000000004002";
+
+	it("opens Plug-in Registration on a step over the page's tab", () => {
+		expect(registeredStepLaunch({ stepId, connection: { kind: "page" } }, context)).toEqual({
+			id: "plugin-registration",
+			launch: { tabId: 7, environmentId: null, stepId, launchedAt: context.now },
+		});
+	});
+
+	it("opens it over the Environment the caller reads, with or without a tab", () => {
+		const connection = { kind: "environment" as const, environmentId: "env-dev" };
+		expect(registeredStepLaunch({ stepId, connection }, context)).toMatchObject({ launch: { tabId: 7, environmentId: "env-dev", stepId } });
+		expect(registeredStepLaunch({ stepId, connection }, { ...context, tabId: null })).toMatchObject({ launch: { tabId: null, environmentId: "env-dev" } });
+	});
+});
+
+describe("tracesLaunch", () => {
+	it("opens the Trace Viewer on the page's tab with the filter", () => {
+		const filter = { kind: "pluginType" as const, typeName: "Contoso.Plugins.AuditWriter" };
+		expect(tracesLaunch(filter, context)).toEqual({
+			id: "plugin-traces",
+			launch: { tabId: 7, orgOrigin: context.orgOrigin, environmentName: "Contoso", launchedAt: context.now, filter },
+		});
+	});
+
+	it("refuses when there is no page to read traces through", () => {
+		expect(tracesLaunch({ kind: "pluginType", typeName: "Contoso.Plugins.AuditWriter" }, { ...context, tabId: null })).toBeNull();
 	});
 });

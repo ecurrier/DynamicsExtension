@@ -1,5 +1,6 @@
 import { type AreaWorkspace } from "@/modules/types";
-import { type SchemaTool, type SecurityTool, type WorkspaceLaunch } from "@/shared/types";
+import { type ConnectionTarget } from "@/shared/connections";
+import { type SchemaTool, type SecurityTool, type TraceLaunchFilter, type WorkspaceLaunch } from "@/shared/types";
 
 export interface AreaLaunchContext {
 	tabId: number | null;
@@ -38,8 +39,23 @@ export const areaWorkspaceLaunch = (target: AreaWorkspace, context: AreaLaunchCo
 			};
 		case "query-builder":
 			return { id: "query-builder", launch: { tabId, environmentId: null, fetchXml: null, launchedAt: now } };
+		case "plugin-registration":
+			return { id: "plugin-registration", launch: { tabId, environmentId: null, stepId: null, launchedAt: now } };
 		case "results-viewer":
 			// Launched from the Retrieve Records results footer, never from navigation.
 			return null;
 	}
+};
+
+export const registeredStepLaunch = (
+	{ stepId, connection }: { stepId: string; connection: ConnectionTarget },
+	{ tabId, now }: Pick<AreaLaunchContext, "tabId" | "now">
+): WorkspaceLaunch => ({
+	id: "plugin-registration",
+	launch: { tabId, environmentId: connection.kind === "environment" ? connection.environmentId : null, stepId, launchedAt: now },
+});
+
+export const tracesLaunch = (filter: TraceLaunchFilter, context: AreaLaunchContext): WorkspaceLaunch | null => {
+	const ordinary = areaWorkspaceLaunch({ id: "plugin-traces" }, context);
+	return ordinary?.id === "plugin-traces" ? { ...ordinary, launch: { ...ordinary.launch, filter } } : null;
 };

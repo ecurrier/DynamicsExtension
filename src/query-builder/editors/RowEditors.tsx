@@ -29,7 +29,7 @@ import { DirectionToggle, Flag, Segmented, Word } from "./Controls";
 import { DraftInput } from "./DraftInput";
 import { useQueryEditing } from "./EditingContext";
 import { ColumnPicker, EnumPicker, OptionPicker, TablePicker } from "./Pickers";
-import { SearchPicker } from "./SearchPicker";
+import { QuerySearchPicker } from "./QuerySearchPicker";
 import { useTableChange } from "./useTableChange";
 
 export type QueryEdit = (build: (query: FetchXmlDocument) => ChangeResult) => unknown;
@@ -184,7 +184,7 @@ export const ConditionOperatorPicker = ({ document, path, element, edit }: Eleme
 	const column = scopeColumn(scope, presentValue(element, "attribute"));
 	const options = useMemo(() => operatorOptions(column), [column]);
 	return (
-		<SearchPicker
+		<QuerySearchPicker
 			label="operator"
 			kind="operator"
 			value={presentValue(element, "operator") ?? null}
@@ -218,7 +218,7 @@ export const RelationshipPicker = ({ document, path, element, edit }: ElementEdi
 	const match = matchingRelationship(relationships, element);
 	const name = presentValue(element, "name");
 	return (
-		<SearchPicker
+		<QuerySearchPicker
 			label="relationship"
 			kind="relationship"
 			value={match?.key ?? null}

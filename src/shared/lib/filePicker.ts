@@ -56,6 +56,24 @@ export const droppedFile = async (transfer: DataTransfer): Promise<PickedFile | 
 	return file ? { file, handle: null } : null;
 };
 
+const settledWithin = <T>(promise: Promise<T>, milliseconds: number): Promise<T> =>
+	new Promise((resolve, reject) => {
+		const timer = setTimeout(() => reject(new Error("The browser did not answer in time")), milliseconds);
+		promise.then(resolve, reject).finally(() => clearTimeout(timer));
+	});
+
+export const readFileWithoutAsking = async (handle: FileSystemFileHandle, timeoutMs = 2_000): Promise<File | null> => {
+	if (typeof handle.queryPermission !== "function") {
+		return null;
+	}
+	try {
+		const state = await settledWithin(handle.queryPermission({ mode: "read" }), timeoutMs);
+		return state === "granted" ? await settledWithin(handle.getFile(), timeoutMs) : null;
+	} catch {
+		return null;
+	}
+};
+
 export const readFileFromHandle = async (handle: FileSystemFileHandle): Promise<File | null> => {
 	if (typeof handle.requestPermission === "function") {
 		const state = await handle.requestPermission({ mode: "read" });

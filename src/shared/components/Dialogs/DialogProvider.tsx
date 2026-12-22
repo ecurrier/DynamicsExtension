@@ -1,6 +1,8 @@
 import { Button, Dialog, DialogActions, DialogBody, DialogContent, DialogSurface, DialogTitle, Dropdown, Option } from "@fluentui/react-components";
 import { createContext, type PropsWithChildren, type ReactNode, useCallback, useContext, useMemo, useState } from "react";
 
+import { useReturnFocus } from "@/shared/hooks/useReturnFocus";
+
 export interface ConfirmOptions {
 	title?: string;
 	content: ReactNode;
@@ -37,6 +39,7 @@ const DialogContext = createContext<DialogApi | null>(null);
 export const DialogProvider = ({ children }: PropsWithChildren) => {
 	const [active, setActive] = useState<ActiveDialog | null>(null);
 	const [selectedKey, setSelectedKey] = useState<string | null>(null);
+	const { onFocus, returnFocus } = useReturnFocus();
 
 	const close = useCallback(() => {
 		setActive(null);
@@ -92,8 +95,11 @@ export const DialogProvider = ({ children }: PropsWithChildren) => {
 	return (
 		<DialogContext.Provider value={api}>
 			{children}
-			<Dialog open={active !== null} onOpenChange={(_, data) => (data.open ? undefined : dismiss())}>
-				<DialogSurface>
+			<Dialog
+				open={active !== null}
+				surfaceMotion={{ onMotionFinish: (_, data) => (data.direction === "exit" ? returnFocus() : undefined) }}
+				onOpenChange={(_, data) => (data.open ? undefined : dismiss())}>
+				<DialogSurface onFocus={onFocus}>
 					<DialogBody>
 						<DialogTitle>{active?.kind === "confirm" ? (active.options.title ?? "Confirmation") : active?.options.title}</DialogTitle>
 						<DialogContent>

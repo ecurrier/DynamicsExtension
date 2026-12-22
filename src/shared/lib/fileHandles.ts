@@ -35,7 +35,10 @@ const withStore = async <T>(mode: IDBTransactionMode, run: (store: IDBObjectStor
 
 const isFileHandle = (value: unknown): value is FileSystemFileHandle => typeof FileSystemFileHandle !== "undefined" && value instanceof FileSystemFileHandle;
 
-export const fileHandleKey = (origin: string, packageId: string): string => `${origin}:${packageId}`;
+export type FileHandleOwner = "package" | "assembly";
+
+export const fileHandleKey = (origin: string, id: string, owner: FileHandleOwner = "package"): string =>
+	owner === "package" ? `${origin}:${id}` : `${origin}:${owner}:${id}`;
 
 export const getFileHandle = (key: string): Promise<FileSystemFileHandle | null> =>
 	withStore<unknown>("readonly", (store) => store.get(key))

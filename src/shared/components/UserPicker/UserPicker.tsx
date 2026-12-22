@@ -21,6 +21,9 @@ const useStyles = makeStyles({
 		flex: "1 1 200px",
 		minWidth: 0,
 	},
+	dropdown: {
+		minWidth: 0,
+	},
 	option: {
 		display: "flex",
 		alignItems: "center",
@@ -78,6 +81,7 @@ export const UserPicker = ({ users, selectedUser, searching, label = "Username /
 			<div className={styles.picked}>
 				<Field label="System User">
 					<Dropdown
+						className={styles.dropdown}
 						placeholder="Select a user..."
 						value={selectedUser?.fullName ?? ""}
 						selectedOptions={selectedUser ? [selectedUser.id] : []}

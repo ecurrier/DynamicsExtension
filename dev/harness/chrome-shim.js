@@ -13,7 +13,7 @@
 			.filter((value) => Number.isInteger(value) && value > 0)
 	);
 	// These items survive a reload of the same tab, so the Query Builder's remembered Queries can be checked.
-	const persistedKeys = { local: ["workingQuery", "queryHistory", "storedQueries"], session: [] };
+	const persistedKeys = { local: ["workingQuery", "queryHistory", "storedQueries", "registrationGrouping", "registrationSolutions"], session: [] };
 	const persistedKey = (areaName, key) => `harness:${areaName}:${key}`;
 	const persist = (areaName, key, value) => {
 		if (!(persistedKeys[areaName] ?? []).includes(key)) {
@@ -43,10 +43,18 @@
 		}
 		return restored;
 	};
-	const takeQueryBuilderLaunch = () => {
+	const launchKeys = {
+		"query-builder.html": "queryBuilderLaunch",
+		"plugin-registration.html": "pluginRegistrationLaunch",
+		"plugin-traces.html": "traceViewerLaunch",
+	};
+	const takeLaunch = (name, page) => {
 		try {
-			const raw = sessionStorage.getItem("harness:queryBuilderLaunch");
-			sessionStorage.removeItem("harness:queryBuilderLaunch");
+			if (!location.pathname.includes(page)) {
+				return null;
+			}
+			const raw = sessionStorage.getItem(`harness:${name}`);
+			sessionStorage.removeItem(`harness:${name}`);
 			return raw === null ? null : JSON.parse(raw);
 		} catch {
 			return null;
@@ -248,6 +256,8 @@
 		const variant = queryVariantOf(url);
 		console.log("[harness] dataverse", method, path.slice(0, 80));
 		await new Promise((r) => setTimeout(r, 150));
+		const refusalResponse = (refusal) =>
+			refusal ? jsonResponse({ error: { code: "0x80040203", message: refusal.message } }, refusal.status) : new Response(null, { status: 204 });
 		if (path.startsWith("WhoAmI")) {
 			return jsonResponse({ UserId: guid(999), BusinessUnitId: guid(101), OrganizationId: guid(1) });
 		}
@@ -272,6 +282,12 @@
 		if (method === "POST" && path.startsWith("environmentvariablevalues")) {
 			return jsonResponse({ environmentvariablevalueid: guid(870) }, 201);
 		}
+		if (path.startsWith("pluginpackages?") && method === "POST") {
+			const body = JSON.parse(init?.body ?? "{}");
+			logPackageCreate(path, body);
+			const created = createSeededPackage(body, solutionHeaderOf(init));
+			return created.refusal ? refusalResponse(created.refusal) : jsonResponse({ pluginpackageid: created.package.id }, 201);
+		}
 		if (path.startsWith("pluginpackages?")) {
 			return jsonResponse({ value: pluginPackages.map(toPackageRecord) });
 		}
@@ -281,31 +297,138 @@
 				return jsonResponse({ error: { message: "Not found" } }, 404);
 			}
 			if (method === "PATCH") {
-				const body = JSON.parse(init?.body ?? "{}");
-				recordUpload(pkg, String(body.content ?? "").length);
-				return new Response(null, { status: 204 });
+				return refusalResponse(uploadSeededBuild(pkg, String(JSON.parse(init?.body ?? "{}").content ?? "").length));
 			}
-			return jsonResponse(toPackageRecord(pkg));
+			if (method === "DELETE") {
+				logWrite("DELETE", path);
+				return refusalResponse(deleteSeededParent("package", pkg.id));
+			}
 		}
 		if (path.startsWith("plugintypes?")) {
 			return jsonResponse({ value: pluginTypes.map(toPluginTypeRecord) });
 		}
-		if (path.startsWith("msdyn_componentlayers?") && path.includes("PluginPackage")) {
-			const pkg = pluginPackages.find((candidate) => path.includes(candidate.id));
-			return jsonResponse({ value: pkg ? pkg.layers.map((layer) => toLayerRecord(pkg, layer)) : [] });
+		if (path.startsWith("plugintypes(")) {
+			const type = pluginTypes.find((candidate) => path.includes(candidate.id));
+			if (type && method === "DELETE") {
+				logWrite("DELETE", path);
+				return refusalResponse(deleteSeededParent("pluginType", type.id));
+			}
+			return type ? jsonResponse(toPluginTypeRecord(type)) : jsonResponse({ error: { message: "Not found" } }, 404);
+		}
+		const layerRequest = path.match(/^msdyn_componentlayers\?.*msdyn_solutioncomponentname eq '(PluginPackage|PluginAssembly|SDKMessageProcessingStep)'/);
+		if (layerRequest) {
+			const component = registrationLayers(path.match(/msdyn_componentid eq '([^']+)'/)?.[1], layerRequest[1]);
+			return jsonResponse({ value: component ? component.layers.map((layer) => toLayerRecord(component, layer)) : [] });
 		}
 		if (path.startsWith("sdkmessageprocessingsteps?")) {
-			return jsonResponse({ value: pluginSteps.map(toStepRecord) });
+			const table = path.match(/primaryobjecttypecode eq '([^']+)'/)?.[1];
+			const records = stepRecords(!path.includes("ishidden/Value eq false"));
+			return jsonResponse({ value: table ? records.filter((record) => record.sdkmessagefilterid?.primaryobjecttypecode === table) : records });
+		}
+		if (path === "sdkmessageprocessingsteps" && method === "POST") {
+			const body = JSON.parse(init?.body ?? "{}");
+			logWrite("POST", path, body);
+			const created = createSeededStep(body, solutionHeaderOf(init));
+			return created.refusal ? refusalResponse(created.refusal) : jsonResponse(toStepRecord(created.step), 201);
+		}
+		if (path === "sdkmessageprocessingstepimages" && method === "POST") {
+			logWrite("POST", path, JSON.parse(init?.body ?? "{}"));
+			const created = createSeededImage(JSON.parse(init?.body ?? "{}"), solutionHeaderOf(init));
+			return created.refusal ? refusalResponse(created.refusal) : jsonResponse(toImageRecord(created.step, created.image), 201);
+		}
+		if (path.startsWith("sdkmessageprocessingstepimages(") && method !== "GET") {
+			const id = path.match(/^sdkmessageprocessingstepimages\(([0-9a-f-]{36})\)/)?.[1];
+			if (method === "DELETE") {
+				logWrite("DELETE", path);
+				return refusalResponse(deleteSeededImage(id));
+			}
+			logWrite("PATCH", path, JSON.parse(init?.body ?? "{}"));
+			return refusalResponse(patchSeededImage(id, JSON.parse(init?.body ?? "{}")));
+		}
+		if (path.startsWith("sdkmessageprocessingstepimages?")) {
+			return jsonResponse({ value: imageRecords(path.match(/_sdkmessageprocessingstepid_value eq ([0-9a-f-]{36})/)?.[1]) });
+		}
+		if (path.startsWith("sdkmessageprocessingstepsecureconfigs") && method === "POST") {
+			logWrite("POST", path, JSON.parse(init?.body ?? "{}"));
+			const row = createSecureConfigurationRow(JSON.parse(init?.body ?? "{}").secureconfig ?? "");
+			return jsonResponse({ sdkmessageprocessingstepsecureconfigid: row.id, secureconfig: row.value }, 201);
+		}
+		if (path.startsWith("sdkmessageprocessingstepsecureconfigs(") && method !== "GET") {
+			const id = path.match(/^sdkmessageprocessingstepsecureconfigs\(([0-9a-f-]{36})\)/)?.[1];
+			if (method === "DELETE") {
+				logWrite("DELETE", path);
+			}
+			return refusalResponse(
+				method === "DELETE" ? deleteSecureConfigurationRow(id) : writeSecureConfigurationRow(id, JSON.parse(init?.body ?? "{}").secureconfig ?? "")
+			);
+		}
+		if (path.startsWith("sdkmessageprocessingstepsecureconfigs(")) {
+			const secured = pluginSteps.find((candidate) => candidate.secureConfiguration && path.includes(candidate.secureConfiguration.id));
+			if (!secured) {
+				return jsonResponse({ error: { message: "Not found" } }, 404);
+			}
+			if (!secured.secureConfiguration.readable) {
+				return jsonResponse(
+					{ error: { code: "0x80040220", message: "Principal user is missing prvReadSdkMessageProcessingStepSecureConfig privilege." } },
+					403
+				);
+			}
+			return jsonResponse({
+				sdkmessageprocessingstepsecureconfigid: secured.secureConfiguration.id,
+				secureconfig: secured.secureConfiguration.value,
+			});
+		}
+		if (path.startsWith("sdkmessageprocessingsteps(") && method === "PATCH") {
+			console.log("[harness] PATCH", path, init?.body ?? "");
+			return refusalResponse(patchSeededStep(path.match(/^sdkmessageprocessingsteps\(([0-9a-f-]{36})\)/)?.[1], JSON.parse(init?.body ?? "{}")));
+		}
+		if (path.startsWith("sdkmessageprocessingsteps(") && method === "DELETE") {
+			logWrite("DELETE", path);
+			return refusalResponse(deleteSeededStep(path.match(/^sdkmessageprocessingsteps\(([0-9a-f-]{36})\)/)?.[1]));
 		}
 		if (path.startsWith("sdkmessageprocessingsteps(")) {
 			const step = pluginSteps.find((candidate) => path.includes(candidate.id));
 			return step ? jsonResponse(toStepRecord(step)) : jsonResponse({ error: { message: "Not found" } }, 404);
+		}
+		if (/^(workflows|callbackregistrations|asyncoperations)\?/.test(path)) {
+			return jsonResponse({ value: [] });
+		}
+		if (path.startsWith("solutions?")) {
+			return SOLUTIONS_REFUSAL ? refusalResponse(SOLUTIONS_REFUSAL) : jsonResponse({ value: solutionRecords(path) });
+		}
+		if (path.startsWith("solutioncomponents?")) {
+			return jsonResponse({ value: solutionComponentRecords(path) });
+		}
+		if (path === "AddSolutionComponent" && method === "POST") {
+			const body = JSON.parse(init?.body ?? "{}");
+			logWrite("POST", path, body);
+			const refusal = addSeededStepToSolution(body);
+			return refusal ? refusalResponse(refusal) : jsonResponse({ id: guid(4790) });
+		}
+		if (path.startsWith("sdkmessages?")) {
+			return jsonResponse(messageRecordsPage(path, url));
+		}
+		if (path.startsWith("customapis?")) {
+			return jsonResponse({ value: customApiRecords() });
+		}
+		if (path.startsWith("sdkmessagefilters?")) {
+			const filters = messageFilterRecords(path);
+			return filters
+				? jsonResponse({ value: filters })
+				: jsonResponse({ error: { code: "0x0", message: "harness: read sdkmessagefilters for one Table or one message, never the whole table" } }, 400);
 		}
 		if (path.startsWith("pluginassemblies?")) {
 			return jsonResponse({ value: pluginAssemblies.map(toAssemblyRecord) });
 		}
 		if (path.startsWith("pluginassemblies(")) {
 			const assembly = pluginAssemblies.find((candidate) => path.includes(candidate.id));
+			if (assembly && method === "PATCH") {
+				return refusalResponse(uploadSeededBuild(assembly, String(JSON.parse(init?.body ?? "{}").content ?? "").length));
+			}
+			if (assembly && method === "DELETE") {
+				logWrite("DELETE", path);
+				return refusalResponse(deleteSeededParent("assembly", assembly.id));
+			}
 			return assembly ? jsonResponse(toAssemblyRecord(assembly)) : jsonResponse({ error: { message: "Not found" } }, 404);
 		}
 		const queryMetadata = queryMetadataResponse(path, variant);
@@ -477,17 +600,31 @@
 	});
 
 	const pluginAssemblies = [
-		{ id: guid(4100), name: "Contoso.Plugins", version: "1.0.0.0", packageId: guid(4300) },
-		{ id: guid(4101), name: "Contoso.Workflows", version: "2.3.0.0", packageId: guid(4302) },
-		{ id: guid(4102), name: "Fabrikam.Integration", version: "1.2.0.0", packageId: guid(4301) },
-		{ id: guid(4103), name: "Legacy.Plugins", version: "0.9.0.0", packageId: null },
+		{ id: guid(4100), name: "Contoso.Plugins", version: "1.0.0.0", packageId: guid(4300), isManaged: false, modifiedOn: "2026-09-08T14:12:00Z" },
+		{ id: guid(4102), name: "Fabrikam.Integration", version: "1.2.0.0", packageId: guid(4301), isManaged: true, modifiedOn: "2026-07-30T08:45:00Z" },
+		{ id: guid(4101), name: "Contoso.Workflows", version: "2.3.0.0", packageId: null, isManaged: false, modifiedOn: "2026-09-09T16:20:00Z" },
 	];
 	const pluginTypes = [
-		{ id: guid(4200), name: "Contoso.Plugins.AccountPreCreate", assemblyId: guid(4100) },
-		{ id: guid(4201), name: "Contoso.Plugins.ContactPostUpdate", assemblyId: guid(4100) },
-		{ id: guid(4202), name: "Contoso.Workflows.SendNotification", assemblyId: guid(4101) },
-		{ id: guid(4203), name: "Fabrikam.Integration.SyncOrders", assemblyId: guid(4102) },
+		{ id: guid(4200), name: "Contoso.Plugins.AccountPreCreate", assemblyId: guid(4100), isWorkflowActivity: false },
+		{ id: guid(4201), name: "Contoso.Plugins.ContactPostUpdate", assemblyId: guid(4100), isWorkflowActivity: false },
+		{ id: guid(4204), name: "Contoso.Plugins.ValidateCreditLimit", assemblyId: guid(4100), isWorkflowActivity: false },
+		{ id: guid(4205), name: "Contoso.Plugins.SyncToErp", assemblyId: guid(4100), isWorkflowActivity: false },
+		{ id: guid(4206), name: "Contoso.Plugins.AuditWriter", assemblyId: guid(4100), isWorkflowActivity: false },
+		{ id: guid(4207), name: "Contoso.Plugins.CalculateOrderTotals", assemblyId: guid(4100), isWorkflowActivity: false },
+		{ id: guid(4203), name: "Fabrikam.Integration.SyncOrders", assemblyId: guid(4102), isWorkflowActivity: false },
+		{ id: guid(4208), name: "Contoso.Workflows.OpportunityRollup", assemblyId: guid(4101), isWorkflowActivity: false },
+		{ id: guid(4202), name: "Contoso.Workflows.SendNotification", assemblyId: guid(4101), isWorkflowActivity: true },
 	];
+	const ACTIVE_LAYER = { solutionName: "Active", publisherName: "Contoso", isManaged: false, version: null, changedOn: "2026-09-08T14:12:00Z" };
+	const FABRIKAM_LAYER = {
+		solutionName: "FabrikamIntegration",
+		publisherName: "Fabrikam",
+		isManaged: true,
+		version: "2.0.1.0",
+		changedOn: "2026-07-30T08:45:00Z",
+	};
+	const layersOf = (isManaged, hasActiveLayer) =>
+		[...(hasActiveLayer ? [ACTIVE_LAYER] : []), ...(isManaged ? [FABRIKAM_LAYER] : [])].map((layer, index) => ({ order: index + 1, ...layer }));
 	const pluginPackages = [
 		{
 			id: guid(4300),
@@ -496,11 +633,8 @@
 			version: "1.4.0",
 			modifiedOn: "2026-09-08T14:12:00Z",
 			modifiedBy: "Jane Doe",
-			isManaged: true,
-			layers: [
-				{ order: 1, solutionName: "Active", publisherName: "Contoso", isManaged: false, version: null, changedOn: "2026-09-08T14:12:00Z" },
-				{ order: 2, solutionName: "ContosoPlugins", publisherName: "Contoso", isManaged: true, version: "1.4.0.0", changedOn: "2026-08-20T09:00:00Z" },
-			],
+			isManaged: false,
+			layers: layersOf(false, true),
 		},
 		{
 			id: guid(4301),
@@ -510,83 +644,426 @@
 			modifiedOn: "2026-07-30T08:45:00Z",
 			modifiedBy: "Fabrikam Deploy",
 			isManaged: true,
-			layers: [
-				{
-					order: 1,
-					solutionName: "FabrikamIntegration",
-					publisherName: "Fabrikam",
-					isManaged: true,
-					version: "2.0.1.0",
-					changedOn: "2026-07-30T08:45:00Z",
-				},
-			],
-		},
-		{
-			id: guid(4302),
-			name: "Contoso.Workflows",
-			uniqueName: "contoso_Contoso.Workflows",
-			version: "2.3.0",
-			modifiedOn: "2026-09-09T16:20:00Z",
-			modifiedBy: "Jane Doe",
-			isManaged: false,
-			layers: [{ order: 1, solutionName: "Active", publisherName: "Contoso", isManaged: false, version: null, changedOn: "2026-09-09T16:20:00Z" }],
+			layers: layersOf(true, true),
 		},
 	];
-	const stepMessages = ["Create", "Update", "Delete", "Retrieve"];
-	const stepEntities = ["account", "contact", "opportunity"];
-	const pluginSteps = Array.from({ length: 12 }, (_, i) => {
-		const type = pluginTypes[i % 4];
-		const assembly = pluginAssemblies.find((candidate) => candidate.id === type.assemblyId);
-		return {
-			id: guid(4000 + i),
-			name: `${type.name}: ${stepMessages[i % 4]} of ${stepEntities[i % 3]}`,
-			stage: [10, 20, 40][i % 3],
-			mode: i % 5 === 0 ? 1 : 0,
-			rank: 1 + (i % 3),
-			enabled: i % 4 !== 3,
-			isManaged: i % 2 === 0,
-			filteringAttributes: i % 2 ? "name,telephone1" : null,
-			description: null,
-			asyncAutoDelete: false,
-			messageName: stepMessages[i % 4],
-			primaryEntity: stepEntities[i % 3],
-			pluginTypeId: type.id,
-			pluginTypeName: type.name,
-			pluginTypeFriendlyName: null,
-			assemblyId: assembly.id,
-			assemblyName: assembly.name,
-			assemblyVersion: assembly.version,
-		};
+	const pluginTypeById = (id) => pluginTypes.find((candidate) => candidate.id === id);
+	const pluginAssemblyById = (id) => pluginAssemblies.find((candidate) => candidate.id === id);
+	const seedImage = (index, type, columns) => ({
+		id: guid(4400 + index),
+		type,
+		name: type,
+		entityAlias: type,
+		columns,
+		messagePropertyName: "Target",
 	});
-	const composePackages = () =>
-		pluginPackages.map((pkg) => ({
+	const seedStep = (index, pluginTypeId, message, table, stage, overrides = {}) => {
+		const type = pluginTypeById(pluginTypeId);
+		const isManaged = pluginAssemblyById(type.assemblyId).isManaged;
+		return {
+			id: guid(4000 + index),
+			name: `${type.name}: ${message} of ${table}`,
+			pluginTypeId,
+			message,
+			table,
+			stage,
+			mode: 0,
+			executionOrder: 1,
+			enabled: true,
+			isManaged,
+			filteringColumns: [],
+			description: null,
+			runAsUser: null,
+			asyncAutoDelete: false,
+			unsecureConfiguration: null,
+			secureConfiguration: null,
+			hasActiveLayer: !isManaged,
+			solutions: [],
+			images: [],
+			...overrides,
+		};
+	};
+	const ERP_CONFIGURATION = '{"endpoint":"erp-dev"}';
+	const pluginSteps = [
+		seedStep(0, guid(4200), "Create", "account", 10, { solutions: ["ContosoCore"] }),
+		seedStep(1, guid(4201), "Update", "contact", 40, { filteringColumns: ["emailaddress1", "telephone1"], solutions: ["ContosoCore"] }),
+		seedStep(2, guid(4204), "Update", "account", 20, {
+			solutions: ["ContosoCore", "ContosoPlugins"],
+			filteringColumns: ["creditlimit", "creditonhold"],
+			description: "Stops an update that takes the account over its credit limit.",
+			images: [seedImage(0, "PreImage", ["creditlimit", "creditonhold", "name"])],
+		}),
+		seedStep(3, guid(4204), "Create", "account", 20),
+		seedStep(4, guid(4205), "Create", "account", 40, {
+			solutions: ["ContosoPlugins"],
+			mode: 1,
+			asyncAutoDelete: true,
+			unsecureConfiguration: ERP_CONFIGURATION,
+			secureConfiguration: { id: guid(4601), value: '{"erpKey":"only an administrator reads this"}', readable: false },
+		}),
+		seedStep(5, guid(4205), "Update", "account", 40, {
+			solutions: ["ContosoPlugins"],
+			mode: 1,
+			asyncAutoDelete: true,
+			filteringColumns: ["name", "creditlimit", "primarycontactid"],
+			unsecureConfiguration: ERP_CONFIGURATION,
+			secureConfiguration: { id: guid(4600), value: '{"erpKey":"harness-only"}', readable: true },
+			images: [seedImage(1, "PreImage", ["name", "creditlimit"]), seedImage(2, "PostImage", [])],
+		}),
+		seedStep(6, guid(4206), "Update", "account", 40, { executionOrder: 2, enabled: false }),
+		seedStep(7, guid(4206), "Update", "account", 40, { mode: 1, executionOrder: 2, filteringColumns: ["name", "ownerid"] }),
+		seedStep(8, guid(4207), "Update", "salesorder", 20, {
+			solutions: ["ContosoPlugins"],
+			name: "Recalculate order totals when the discount changes",
+			filteringColumns: ["discountpercentage"],
+		}),
+		seedStep(9, guid(4208), "Win", "opportunity", 40, { runAsUser: { id: guid(4500), name: "Integration Service" } }),
+		seedStep(10, guid(4208), "Update", "opportunity", 40, { mode: 1, enabled: false, filteringColumns: ["estimatedvalue"] }),
+		seedStep(11, guid(4203), "Create", "salesorder", 40, { mode: 1 }),
+		seedStep(12, guid(4203), "Update", "salesorder", 40, { mode: 1, filteringColumns: ["totalamount", "statecode"], hasActiveLayer: true }),
+		seedStep(13, guid(4203), "Delete", "salesorder", 10),
+	];
+	const toRegistrationStep = (step) => ({
+		id: step.id,
+		name: step.name,
+		pluginTypeId: step.pluginTypeId,
+		pluginTypeName: pluginTypeById(step.pluginTypeId).name,
+		message: step.message,
+		table: step.table,
+		stage: step.stage,
+		mode: step.mode,
+		executionOrder: step.executionOrder,
+		enabled: step.enabled,
+		isManaged: step.isManaged,
+		filteringColumns: [...step.filteringColumns],
+		description: step.description,
+		runAsUser: step.runAsUser ? { ...step.runAsUser } : null,
+		asyncAutoDelete: step.asyncAutoDelete,
+		unsecureConfiguration: step.unsecureConfiguration,
+		hasSecureConfiguration: step.secureConfiguration !== null,
+		images: step.images.map((image) => ({ ...image, columns: [...image.columns] })),
+	});
+	const toStepAssembly = (step) => {
+		const { name, version } = pluginAssemblyById(pluginTypeById(step.pluginTypeId).assemblyId);
+		return { name, version };
+	};
+	const toSecureConfiguration = (step) => {
+		if (!step.secureConfiguration) {
+			return { state: "none" };
+		}
+		const { id, value, readable } = step.secureConfiguration;
+		return readable ? { state: "readable", id, value } : { state: "unreadable", id };
+	};
+	if (new URLSearchParams(location.search).get("registration") === "empty") {
+		for (const list of [pluginPackages, pluginAssemblies, pluginTypes, pluginSteps]) {
+			list.length = 0;
+		}
+	}
+	const seededStepsIn = (parameter) =>
+		new Set(
+			(new URLSearchParams(location.search).get(parameter) ?? "")
+				.split(",")
+				.map((value) => value.trim())
+				.filter((value) => /^\d{1,4}$/.test(value))
+				.map((value) => guid(Number(value)))
+		);
+	const refusedSteps = seededStepsIn("registrationFailStep");
+	const refusedSaves = seededStepsIn("registrationFailSave");
+	const refusedSecureConfigurations = seededStepsIn("registrationFailSecureConfiguration");
+	const refusedDeletes = seededStepsIn("registrationFailDelete");
+	const refusedUpdates = seededStepsIn("registrationFailUpdate");
+	const STEP_CREATE_FAILURE = new URLSearchParams(location.search).get("registrationFailCreate");
+	const STEP_CREATE_REFUSAL = ["1", "cleanup"].includes(STEP_CREATE_FAILURE)
+		? { status: 400, message: "This user cannot register a step on this message. (harness)" }
+		: null;
+	const STEP_STATE_BODIES = { enabled: { statecode: 0, statuscode: 1 }, disabled: { statecode: 1, statuscode: 2 } };
+	const setSeededStepState = (id, enabled) => {
+		const step = pluginSteps.find((candidate) => candidate.id === id);
+		if (!step) {
+			return { status: 404, message: `sdkmessageprocessingstep With Id = ${id} Does Not Exist` };
+		}
+		if (refusedSteps.has(id)) {
+			return { status: 400, message: `The step ${step.name} is required by the system. It cannot be enabled or disabled. (harness)` };
+		}
+		step.enabled = enabled;
+		return null;
+	};
+	const SECURE_CONFIGURATION_BIND = "sdkmessageprocessingstepsecureconfigid@odata.bind";
+	const STEP_USER_NAMES = { [guid(301)]: "Remote Jane", [guid(302)]: "Remote John", [guid(4500)]: "Integration Service", u1: "Jane Doe" };
+	const unlinkedSecureConfigurations = [];
+	let createdSecureConfigurations = 0;
+	const boundId = (reference) => String(reference).match(/\(([^)]+)\)/)?.[1] ?? null;
+	const stepNotFound = (id) => ({ status: 404, message: `sdkmessageprocessingstep With Id = ${id} Does Not Exist` });
+	const seededStep = (id) => pluginSteps.find((candidate) => candidate.id === id);
+	const stepPatchBody = (changes) => {
+		const body = {};
+		const bind = (entitySet, id) => (id === null ? null : `/${entitySet}(${id})`);
+		if (changes.name !== undefined) {
+			body.name = changes.name;
+		}
+		if (changes.pluginTypeId !== undefined) {
+			body["eventhandler_plugintype@odata.bind"] = bind("plugintypes", changes.pluginTypeId);
+			body["plugintypeid@odata.bind"] = bind("plugintypes", changes.pluginTypeId);
+		}
+		if (changes.messageId !== undefined) {
+			body["sdkmessageid@odata.bind"] = bind("sdkmessages", changes.messageId);
+		}
+		if (changes.filterId !== undefined) {
+			body["sdkmessagefilterid@odata.bind"] = bind("sdkmessagefilters", changes.filterId);
+		}
+		if (changes.stage !== undefined) {
+			body.stage = changes.stage;
+		}
+		if (changes.mode !== undefined) {
+			body.mode = changes.mode;
+		}
+		if (changes.executionOrder !== undefined) {
+			body.rank = changes.executionOrder;
+		}
+		if (changes.filteringColumns !== undefined) {
+			body.filteringattributes = changes.filteringColumns.length > 0 ? changes.filteringColumns.join(",") : null;
+		}
+		if (changes.description !== undefined) {
+			body.description = changes.description;
+		}
+		if (changes.runAsUserId !== undefined) {
+			body["impersonatinguserid@odata.bind"] = bind("systemusers", changes.runAsUserId);
+		}
+		if (changes.asyncAutoDelete !== undefined) {
+			body.asyncautodelete = changes.asyncAutoDelete;
+		}
+		if (changes.unsecureConfiguration !== undefined) {
+			body.configuration = changes.unsecureConfiguration;
+		}
+		return body;
+	};
+	const linkSecureConfiguration = (step, reference) => {
+		if (refusedSecureConfigurations.has(step.id)) {
+			return { status: 403, message: "Principal user is missing prvWriteSdkMessageProcessingStepSecureConfig privilege. (harness)" };
+		}
+		if (step.secureConfiguration) {
+			unlinkedSecureConfigurations.push(step.secureConfiguration);
+			step.secureConfiguration = null;
+		}
+		if (reference !== null) {
+			const index = unlinkedSecureConfigurations.findIndex((candidate) => candidate.id === boundId(reference));
+			if (index < 0) {
+				return { status: 404, message: `sdkmessageprocessingstepsecureconfig With Id = ${boundId(reference)} Does Not Exist` };
+			}
+			step.secureConfiguration = unlinkedSecureConfigurations.splice(index, 1)[0];
+		}
+		return null;
+	};
+	const patchSeededStep = (id, body) => {
+		if ("statecode" in body) {
+			return setSeededStepState(id, body.statecode === 0);
+		}
+		const step = seededStep(id);
+		if (!step) {
+			return stepNotFound(id);
+		}
+		if (SECURE_CONFIGURATION_BIND in body) {
+			return linkSecureConfiguration(step, body[SECURE_CONFIGURATION_BIND]);
+		}
+		if (refusedSaves.has(id)) {
+			return { status: 400, message: `The step ${step.name} cannot be changed by this user. (harness)` };
+		}
+		applyStepBody(step, body);
+		if (step.isManaged) {
+			step.hasActiveLayer = true;
+		}
+		return null;
+	};
+	const applyStepBody = (step, body) => {
+		const has = (column) => column in body;
+		if (has("name")) {
+			step.name = body.name;
+		}
+		if (has("eventhandler_plugintype@odata.bind")) {
+			step.pluginTypeId = boundId(body["eventhandler_plugintype@odata.bind"]);
+		}
+		if (has("sdkmessageid@odata.bind")) {
+			step.message = stepMessages.find((message) => message.id === boundId(body["sdkmessageid@odata.bind"]))?.name ?? step.message;
+		}
+		if (has("sdkmessagefilterid@odata.bind")) {
+			const filterId = body["sdkmessagefilterid@odata.bind"] === null ? null : boundId(body["sdkmessagefilterid@odata.bind"]);
+			const filter = stepMessages.flatMap((message) => message.filters).find((candidate) => candidate.id === filterId);
+			step.table = filter && filter.table !== NO_TABLE_CODE ? filter.table : null;
+		}
+		if (has("stage")) {
+			step.stage = body.stage;
+		}
+		if (has("mode")) {
+			step.mode = body.mode;
+		}
+		if (has("rank")) {
+			step.executionOrder = body.rank;
+		}
+		if (has("filteringattributes")) {
+			step.filteringColumns = body.filteringattributes ? String(body.filteringattributes).split(",") : [];
+		}
+		if (has("description")) {
+			step.description = body.description;
+		}
+		if (has("impersonatinguserid@odata.bind")) {
+			const userId = body["impersonatinguserid@odata.bind"] === null ? null : boundId(body["impersonatinguserid@odata.bind"]);
+			step.runAsUser = userId === null ? null : { id: userId, name: STEP_USER_NAMES[userId] ?? "Contoso User" };
+		}
+		if (has("asyncautodelete")) {
+			step.asyncAutoDelete = body.asyncautodelete;
+		}
+		if (has("configuration")) {
+			step.unsecureConfiguration = body.configuration;
+		}
+	};
+	const deleteSeededStep = (id) => {
+		const step = seededStep(id);
+		if (!step) {
+			return stepNotFound(id);
+		}
+		if (refusedDeletes.has(id)) {
+			return { status: 400, message: `The step ${step.name} is required by another component. It cannot be deleted. (harness)` };
+		}
+		if (step.secureConfiguration) {
+			unlinkedSecureConfigurations.push(step.secureConfiguration);
+		}
+		pluginSteps.splice(pluginSteps.indexOf(step), 1);
+		return null;
+	};
+	const PARENT_ENTITIES = { package: "pluginpackage", assembly: "pluginassembly", pluginType: "plugintype" };
+	const seededParents = { package: pluginPackages, assembly: pluginAssemblies, pluginType: pluginTypes };
+	const removeWhere = (list, matches) => {
+		for (let index = list.length - 1; index >= 0; index -= 1) {
+			if (matches(list[index])) {
+				list.splice(index, 1);
+			}
+		}
+	};
+	const deleteSeededParent = (kind, id) => {
+		const parent = seededParents[kind].find((candidate) => candidate.id === id);
+		if (!parent) {
+			return { status: 404, message: `${PARENT_ENTITIES[kind]} With Id = ${id} Does Not Exist` };
+		}
+		if (refusedDeletes.has(id)) {
+			return { status: 400, message: `${parent.name} is required by another component. It cannot be deleted. (harness)` };
+		}
+		const owner = kind === "assembly" ? parent : kind === "pluginType" ? pluginAssemblyById(parent.assemblyId) : null;
+		if (owner && owner.packageId !== null) {
+			return { status: 400, message: `${parent.name} is part of a package. It cannot be deleted by itself. (harness)` };
+		}
+		removeWhere(seededParents[kind], (candidate) => candidate === parent);
+		if (kind === "package") {
+			removeWhere(pluginAssemblies, (assembly) => assembly.packageId === id);
+		}
+		removeWhere(pluginTypes, (type) => !pluginAssemblyById(type.assemblyId));
+		removeWhere(pluginSteps, (step) => !pluginTypeById(step.pluginTypeId));
+		return null;
+	};
+	const createSecureConfigurationRow = (value) => {
+		createdSecureConfigurations += 1;
+		const row = { id: guid(4610 + createdSecureConfigurations), value, readable: true };
+		unlinkedSecureConfigurations.push(row);
+		return row;
+	};
+	const writeSecureConfigurationRow = (id, value) => {
+		const step = pluginSteps.find((candidate) => candidate.secureConfiguration?.id === id);
+		const row = step ? step.secureConfiguration : unlinkedSecureConfigurations.find((candidate) => candidate.id === id);
+		if (!row) {
+			return { status: 404, message: `sdkmessageprocessingstepsecureconfig With Id = ${id} Does Not Exist` };
+		}
+		if (step && refusedSecureConfigurations.has(step.id)) {
+			return { status: 403, message: "Principal user is missing prvWriteSdkMessageProcessingStepSecureConfig privilege. (harness)" };
+		}
+		row.value = value;
+		return null;
+	};
+	const deleteSecureConfigurationRow = (id) => {
+		if (pluginSteps.some((candidate) => candidate.secureConfiguration?.id === id)) {
+			return { status: 400, message: "The secure configuration is referenced by a step. It cannot be deleted. (harness)" };
+		}
+		const index = unlinkedSecureConfigurations.findIndex((candidate) => candidate.id === id);
+		if (index < 0) {
+			return { status: 404, message: `sdkmessageprocessingstepsecureconfig With Id = ${id} Does Not Exist` };
+		}
+		if (STEP_CREATE_FAILURE === "cleanup") {
+			return { status: 403, message: "Principal user is missing prvDeleteSdkMessageProcessingStepSecureConfig privilege. (harness)" };
+		}
+		unlinkedSecureConfigurations.splice(index, 1);
+		return null;
+	};
+	const orThrow = (refusal) => {
+		if (refusal) {
+			throw new Error(refusal.message);
+		}
+	};
+	const logWrite = (method, path, body) => console.log("[harness]", method, path, ...(body === undefined ? [] : [JSON.stringify(body)]));
+	const composeRegistration = () => ({
+		packages: pluginPackages.map((pkg) => ({
 			id: pkg.id,
 			name: pkg.name,
 			uniqueName: pkg.uniqueName,
 			version: pkg.version,
+			isManaged: pkg.isManaged,
 			modifiedOn: pkg.modifiedOn,
 			modifiedBy: pkg.modifiedBy,
-			isManaged: pkg.isManaged,
-			assemblies: pluginAssemblies
-				.filter((assembly) => assembly.packageId === pkg.id)
-				.map((assembly) => ({
-					id: assembly.id,
-					name: assembly.name,
-					version: assembly.version,
-					types: pluginTypes
-						.filter((type) => type.assemblyId === assembly.id)
-						.map((type) => ({
-							id: type.id,
-							typeName: type.name,
-							friendlyName: null,
-							stepCount: pluginSteps.filter((step) => step.pluginTypeId === type.id).length,
-						})),
-				})),
-		}));
+		})),
+		assemblies: pluginAssemblies.map((assembly) => ({
+			id: assembly.id,
+			packageId: assembly.packageId,
+			name: assembly.name,
+			version: assembly.version,
+			isManaged: assembly.isManaged,
+			modifiedOn: assembly.modifiedOn,
+		})),
+		pluginTypes: pluginTypes.map((type) => ({
+			id: type.id,
+			assemblyId: type.assemblyId,
+			typeName: type.name,
+			isWorkflowActivity: type.isWorkflowActivity,
+			isManaged: pluginAssemblyById(type.assemblyId).isManaged,
+		})),
+		steps: pluginSteps.map(toRegistrationStep),
+	});
+	const registrationComponent = (id) => {
+		const pkg = pluginPackages.find((candidate) => candidate.id === id);
+		if (pkg) {
+			return { componentName: "PluginPackage", name: pkg.name, layers: pkg.layers };
+		}
+		const assembly = pluginAssemblyById(id);
+		if (assembly) {
+			return { componentName: "PluginAssembly", name: assembly.name, layers: layersOf(assembly.isManaged, !assembly.isManaged) };
+		}
+		const step = pluginSteps.find((candidate) => candidate.id === id);
+		return step ? { componentName: "SDKMessageProcessingStep", name: step.name, layers: layersOf(step.isManaged, step.hasActiveLayer) } : null;
+	};
+	const registrationLayers = (id, componentName) => {
+		const component = registrationComponent(id);
+		return component && component.componentName === componentName ? component : null;
+	};
 	const recordUpload = (pkg, length) => {
-		console.log("[harness] package upload", pkg.name, length);
+		const isPackage = pluginPackages.includes(pkg);
+		console.log(isPackage ? "[harness] package upload" : "[harness] assembly upload", pkg.name, length);
 		pkg.modifiedOn = new Date().toISOString();
-		pkg.modifiedBy = "Harness User";
+		if (isPackage) {
+			pkg.modifiedBy = "Harness User";
+		}
+	};
+	const uploadSeededBuild = (target, length) => {
+		if (refusedUpdates.has(target.id)) {
+			return { status: 400, message: `The build of ${target.name} drops a Plug-in Type that a step uses. Delete the step first. (harness)` };
+		}
+		recordUpload(target, length);
+		return null;
+	};
+	const updateSeededBuild = (kind, args) => {
+		const target = seededParents[kind].find((candidate) => candidate.id === args.id);
+		orThrow(
+			target ? uploadSeededBuild(target, args.content.length) : { status: 404, message: `${PARENT_ENTITIES[kind]} With Id = ${args.id} Does Not Exist` }
+		);
+	};
+	const unregisterSeededParent = (kind, entitySet, id) => {
+		logWrite("DELETE", `${entitySet}(${id})`);
+		orThrow(deleteSeededParent(kind, id));
 	};
 	const toPackageRecord = (pkg) => ({
 		pluginpackageid: pkg.id,
@@ -602,10 +1079,12 @@
 		plugintypeid: type.id,
 		typename: type.name,
 		friendlyname: type.name.includes("Contact") ? "{9931d7aa-6062-4c4c-bfc8-ecd0302e164c}" : null,
+		isworkflowactivity: type.isWorkflowActivity,
+		ismanaged: pluginAssemblyById(type.assemblyId).isManaged,
 		_pluginassemblyid_value: type.assemblyId,
 	});
-	const toLayerRecord = (pkg, layer) => ({
-		msdyn_name: pkg.name,
+	const toLayerRecord = (component, layer) => ({
+		msdyn_name: component.name,
 		msdyn_solutionname: layer.solutionName,
 		msdyn_publishername: layer.publisherName,
 		msdyn_order: layer.order,
@@ -617,31 +1096,722 @@
 		pluginassemblyid: assembly.id,
 		name: assembly.name,
 		version: assembly.version,
+		ismanaged: assembly.isManaged,
+		modifiedon: assembly.modifiedOn,
 		_packageid_value: assembly.packageId ?? null,
 	});
-	const toStepRecord = (step) => ({
-		sdkmessageprocessingstepid: step.id,
-		name: step.name,
-		stage: step.stage,
-		mode: step.mode,
-		rank: step.rank,
-		statecode: step.enabled ? 0 : 1,
-		statuscode: step.enabled ? 1 : 2,
-		ismanaged: step.isManaged,
-		filteringattributes: step.filteringAttributes,
-		description: step.description,
-		asyncautodelete: step.asyncAutoDelete,
-		_plugintypeid_value: step.pluginTypeId,
-		plugintypeid: {
-			plugintypeid: step.pluginTypeId,
-			typename: step.pluginTypeName,
-			friendlyname: step.pluginTypeName.includes("Contact") ? "{9931d7aa-6062-4c4c-bfc8-ecd0302e164c}" : null,
-			name: step.pluginTypeName,
-			_pluginassemblyid_value: step.assemblyId,
-		},
-		sdkmessageid: { name: step.messageName },
-		sdkmessagefilterid: { primaryobjecttypecode: step.primaryEntity },
+	const toStepRecord = (step) => {
+		const type = pluginTypeById(step.pluginTypeId);
+		return {
+			sdkmessageprocessingstepid: step.id,
+			name: step.name,
+			stage: step.stage,
+			mode: step.mode,
+			rank: step.executionOrder,
+			statecode: step.enabled ? 0 : 1,
+			statuscode: step.enabled ? 1 : 2,
+			ismanaged: step.isManaged,
+			filteringattributes: step.filteringColumns.length > 0 ? step.filteringColumns.join(",") : null,
+			description: step.description,
+			asyncautodelete: step.asyncAutoDelete,
+			configuration: step.unsecureConfiguration,
+			_eventhandler_value: type.id,
+			_plugintypeid_value: type.id,
+			_impersonatinguserid_value: step.runAsUser ? step.runAsUser.id : null,
+			...(step.runAsUser ? { "_impersonatinguserid_value@OData.Community.Display.V1.FormattedValue": step.runAsUser.name } : {}),
+			_sdkmessageprocessingstepsecureconfigid_value: step.secureConfiguration ? step.secureConfiguration.id : null,
+			plugintypeid: {
+				plugintypeid: type.id,
+				typename: type.name,
+				friendlyname: type.name.includes("Contact") ? "{9931d7aa-6062-4c4c-bfc8-ecd0302e164c}" : null,
+				name: type.name,
+				_pluginassemblyid_value: type.assemblyId,
+			},
+			sdkmessageid: { name: step.message },
+			sdkmessagefilterid: step.table ? { primaryobjecttypecode: step.table } : null,
+		};
+	};
+	const stepRecords = (includeHidden) => {
+		const records = pluginSteps.map(toStepRecord);
+		return includeHidden && pluginSteps.length > 0
+			? [...records, { ...toStepRecord(pluginSteps[0]), sdkmessageprocessingstepid: guid(4099), name: "A step the platform hides" }]
+			: records;
+	};
+	const IMAGE_TYPE_CODES = { PreImage: 0, PostImage: 1, Both: 2 };
+	const IMAGE_TYPES = ["PreImage", "PostImage", "Both"];
+	const IMAGE_STEP_BIND = "sdkmessageprocessingstepid@odata.bind";
+	const toImageRecord = (step, image) => ({
+		sdkmessageprocessingstepimageid: image.id,
+		imagetype: IMAGE_TYPE_CODES[image.type],
+		name: image.name,
+		entityalias: image.entityAlias,
+		attributes: image.columns.length > 0 ? image.columns.join(",") : null,
+		messagepropertyname: image.messagePropertyName,
+		_sdkmessageprocessingstepid_value: step.id,
 	});
+	const imageRecords = (stepId) =>
+		pluginSteps.filter((step) => !stepId || step.id === stepId).flatMap((step) => step.images.map((image) => toImageRecord(step, image)));
+	const refusedImages = seededStepsIn("registrationFailImage");
+	const SOLUTION_HEADER = "MSCRM.SolutionUniqueName";
+	const DEFAULT_SOLUTION_NAME = "Default";
+	const STEP_COMPONENT_TYPE = 92;
+	const seedSolution = (index, uniqueName, friendlyName, prefix, overrides = {}) => ({
+		id: guid(4700 + index),
+		uniqueName,
+		friendlyName,
+		prefix,
+		isManaged: false,
+		isVisible: true,
+		...overrides,
+	});
+	const registrationSolutions = [
+		seedSolution(0, DEFAULT_SOLUTION_NAME, "Default Solution", "new"),
+		seedSolution(1, "Active", "Active Solution", "new", { isVisible: false }),
+		seedSolution(2, "ContosoPlugins", "Contoso Plug-ins", "contoso"),
+		seedSolution(3, "ContosoCore", "Contoso Core", "contoso"),
+		seedSolution(4, "IntegrationSandbox", "Integration Sandbox", "sbx"),
+		seedSolution(5, "ContosoFieldService", "Contoso Field Service", "cfs"),
+		seedSolution(6, "FabrikamIntegration", "Fabrikam Integration", "fabrikam", { isManaged: true }),
+	];
+	const SOLUTIONS_REFUSAL =
+		new URLSearchParams(location.search).get("registrationFailSolutions") === "1"
+			? { status: 403, message: "Principal user is missing prvReadSolution privilege. (harness)" }
+			: null;
+	const sameSolutionName = (left, right) => String(left).trim().toLowerCase() === String(right).trim().toLowerCase();
+	const isDefaultSolutionName = (uniqueName) => sameSolutionName(uniqueName, DEFAULT_SOLUTION_NAME);
+	const seededSolution = (uniqueName) => registrationSolutions.find((candidate) => sameSolutionName(candidate.uniqueName, uniqueName));
+	const defaultSolutionFirst = (left, right) =>
+		Number(!left.isDefault) - Number(!right.isDefault) ||
+		left.friendlyName.localeCompare(right.friendlyName, undefined, { sensitivity: "base" }) ||
+		left.uniqueName.localeCompare(right.uniqueName);
+	const toSolutionRecord = (solution) => ({
+		solutionid: solution.id,
+		uniquename: solution.uniqueName,
+		friendlyname: solution.friendlyName,
+		ismanaged: solution.isManaged,
+		isvisible: solution.isVisible,
+		publisherid: { customizationprefix: solution.prefix },
+	});
+	const solutionRecords = (path) =>
+		registrationSolutions
+			.filter(
+				(solution) =>
+					(path.includes(`uniquename eq '${DEFAULT_SOLUTION_NAME}'`) && isDefaultSolutionName(solution.uniqueName)) ||
+					((!path.includes("ismanaged eq false") || !solution.isManaged) && (!path.includes("isvisible eq true") || solution.isVisible))
+			)
+			.map(toSolutionRecord);
+	const listRegistrationSolutions = () =>
+		registrationSolutions
+			.filter((solution) => isDefaultSolutionName(solution.uniqueName) || (!solution.isManaged && solution.isVisible))
+			.map((solution) => ({
+				uniqueName: solution.uniqueName,
+				friendlyName: solution.friendlyName,
+				publisherPrefix: solution.prefix,
+				isDefault: isDefaultSolutionName(solution.uniqueName),
+			}))
+			.sort(defaultSolutionFirst);
+	const solutionsHolding = (step) =>
+		[DEFAULT_SOLUTION_NAME, ...(step.hasActiveLayer ? ["Active"] : []), ...(step.isManaged ? ["FabrikamIntegration"] : []), ...step.solutions].map(
+			seededSolution
+		);
+	const solutionComponentRecords = (path) => {
+		const step = seededStep(path.match(/objectid eq ([0-9a-f-]{36})/)?.[1]);
+		if (!step || !path.includes(`componenttype eq ${STEP_COMPONENT_TYPE}`)) {
+			return [];
+		}
+		return solutionsHolding(step).map((solution, index) => ({
+			solutioncomponentid: guid(4800 + index),
+			objectid: step.id,
+			componenttype: STEP_COMPONENT_TYPE,
+			solutionid: toSolutionRecord(solution),
+		}));
+	};
+	const listStepSolutions = (stepId) => {
+		const step = seededStep(stepId);
+		return (step ? solutionsHolding(step) : [])
+			.filter((solution) => isDefaultSolutionName(solution.uniqueName) || solution.isVisible)
+			.map((solution) => ({
+				uniqueName: solution.uniqueName,
+				friendlyName: solution.friendlyName,
+				isManaged: solution.isManaged,
+				isDefault: isDefaultSolutionName(solution.uniqueName),
+			}))
+			.sort(defaultSolutionFirst);
+	};
+	const solutionNotFound = (uniqueName) => ({ status: 400, message: `The solution ${uniqueName} does not exist in this environment. (harness)` });
+	const refusedAdditions = seededStepsIn("registrationFailAddToSolution");
+	const addStepToSolutionBody = (args) => ({
+		ComponentId: args.id,
+		ComponentType: STEP_COMPONENT_TYPE,
+		SolutionUniqueName: String(args.solution).trim(),
+		AddRequiredComponents: false,
+	});
+	const addSeededStepToSolution = (body) => {
+		const step = seededStep(String(body.ComponentId).toLowerCase());
+		if (!step || body.ComponentType !== STEP_COMPONENT_TYPE) {
+			return stepNotFound(body.ComponentId);
+		}
+		const solution = seededSolution(body.SolutionUniqueName);
+		if (!solution) {
+			return solutionNotFound(body.SolutionUniqueName);
+		}
+		if (solution.isManaged) {
+			return { status: 400, message: `The solution ${solution.friendlyName} is managed. Components cannot be added to it. (harness)` };
+		}
+		if (refusedAdditions.has(step.id)) {
+			return { status: 403, message: `The step ${step.name} cannot be added to the solution ${solution.friendlyName} by this user. (harness)` };
+		}
+		if (!solutionsHolding(step).includes(solution)) {
+			step.solutions.push(solution.uniqueName);
+		}
+		return null;
+	};
+	const solutionHeaderOf = (init) => init?.headers?.[SOLUTION_HEADER] ?? null;
+	const solutionHeaderFor = (solution) =>
+		typeof solution === "string" && solution.trim() !== "" && !isDefaultSolutionName(solution) ? solution.trim() : null;
+	const createInSolution = (solution) => {
+		if (solution === null) {
+			return null;
+		}
+		console.log("[harness]", SOLUTION_HEADER, solution);
+		return seededSolution(solution) ? null : solutionNotFound(solution);
+	};
+	let createdSteps = 0;
+	const SERVER_ONLY_DEPLOYMENT = 0;
+	const stepCreateBody = (args) => ({
+		...stepPatchBody({
+			name: args.name,
+			pluginTypeId: args.pluginTypeId,
+			messageId: args.messageId,
+			stage: args.stage,
+			mode: args.mode,
+			executionOrder: args.executionOrder,
+			asyncAutoDelete: args.asyncAutoDelete,
+			...(args.filterId === null ? {} : { filterId: args.filterId }),
+			...(args.filteringColumns.length > 0 ? { filteringColumns: args.filteringColumns } : {}),
+			...(args.description === null ? {} : { description: args.description }),
+			...(args.runAsUserId === null ? {} : { runAsUserId: args.runAsUserId }),
+			...(args.unsecureConfiguration === null ? {} : { unsecureConfiguration: args.unsecureConfiguration }),
+		}),
+		supporteddeployment: SERVER_ONLY_DEPLOYMENT,
+		...(args.secureConfigurationId === null
+			? {}
+			: { [SECURE_CONFIGURATION_BIND]: `/sdkmessageprocessingstepsecureconfigs(${args.secureConfigurationId})` }),
+	});
+	const createSeededStep = (body, solution = null) => {
+		const refusedSolution = createInSolution(solution);
+		if (refusedSolution) {
+			return { refusal: refusedSolution };
+		}
+		if (STEP_CREATE_REFUSAL) {
+			return { refusal: STEP_CREATE_REFUSAL };
+		}
+		for (const column of ["name", "stage", "mode", "rank", "eventhandler_plugintype@odata.bind", "sdkmessageid@odata.bind"]) {
+			if (body[column] === undefined || body[column] === null || body[column] === "") {
+				return { refusal: { status: 400, message: `Required column ${column} is missing. (harness)` } };
+			}
+		}
+		const pluginTypeId = boundId(body["eventhandler_plugintype@odata.bind"]);
+		const messageId = boundId(body["sdkmessageid@odata.bind"]);
+		if (!pluginTypeById(pluginTypeId)) {
+			return { refusal: { status: 404, message: `plugintype With Id = ${pluginTypeId} Does Not Exist` } };
+		}
+		if (!stepMessages.some((message) => message.id === messageId)) {
+			return { refusal: { status: 404, message: `sdkmessage With Id = ${messageId} Does Not Exist` } };
+		}
+		const { [SECURE_CONFIGURATION_BIND]: secureConfiguration = null, ...columns } = body;
+		const step = {
+			...seedStep(0, pluginTypeId, "", null, 0),
+			id: guid(4020 + createdSteps + 1),
+			isManaged: false,
+			hasActiveLayer: true,
+			solutions: solution === null ? [] : [seededSolution(solution).uniqueName],
+		};
+		applyStepBody(step, columns);
+		const refusedLink = secureConfiguration === null ? null : linkSecureConfiguration(step, secureConfiguration);
+		if (refusedLink) {
+			return { refusal: refusedLink };
+		}
+		createdSteps += 1;
+		pluginSteps.push(step);
+		return { step };
+	};
+	const PACKAGE_CREATE_REFUSAL =
+		new URLSearchParams(location.search).get("registrationFailRegister") === "1"
+			? { status: 400, message: "The package holds an assembly that this environment does not accept. (harness)" }
+			: null;
+	const logPackageCreate = (path, body) => logWrite("POST", path, { ...body, content: `${String(body.content ?? "").length} characters` });
+	let createdPackages = 0;
+	const createSeededPackage = (body, solution = null) => {
+		const refusedSolution = createInSolution(solution);
+		if (refusedSolution) {
+			return { refusal: refusedSolution };
+		}
+		if (PACKAGE_CREATE_REFUSAL) {
+			return { refusal: PACKAGE_CREATE_REFUSAL };
+		}
+		for (const column of ["name", "uniquename", "version", "content"]) {
+			if (!body[column]) {
+				return { refusal: { status: 400, message: `Required column ${column} is missing. (harness)` } };
+			}
+		}
+		if (pluginPackages.some((pkg) => pkg.uniqueName.toLowerCase() === body.uniquename.toLowerCase())) {
+			return { refusal: { status: 412, message: `A package with the unique name ${body.uniquename} exists already. (harness)` } };
+		}
+		createdPackages += 1;
+		const registeredOn = new Date().toISOString();
+		const assemblyName = body.name.slice(body.name.indexOf("_") + 1);
+		const created = {
+			id: guid(4310 + createdPackages),
+			name: body.name,
+			uniqueName: body.uniquename,
+			version: body.version,
+			modifiedOn: registeredOn,
+			modifiedBy: "Harness User",
+			isManaged: false,
+			layers: layersOf(false, true),
+		};
+		const assemblyId = guid(4110 + createdPackages);
+		pluginPackages.push(created);
+		pluginAssemblies.push({ id: assemblyId, name: assemblyName, version: "1.0.0.0", packageId: created.id, isManaged: false, modifiedOn: registeredOn });
+		["InvoicePostCreate", "InvoicePreValidate"].forEach((name, index) =>
+			pluginTypes.push({ id: guid(4219 + 2 * createdPackages + index), name: `${assemblyName}.${name}`, assemblyId, isWorkflowActivity: false })
+		);
+		return { package: created };
+	};
+	let createdImages = 0;
+	const imageNotFound = (id) => ({ status: 404, message: `sdkmessageprocessingstepimage With Id = ${id} Does Not Exist` });
+	const imageRefusal = (step) =>
+		refusedImages.has(step.id) ? { status: 400, message: `The Images of the step ${step.name} cannot be changed by this user. (harness)` } : null;
+	const stepOfImage = (id) => pluginSteps.find((candidate) => candidate.images.some((image) => image.id === id));
+	const imagePatchBody = (changes) => {
+		const body = {};
+		if (changes.type !== undefined) {
+			body.imagetype = IMAGE_TYPE_CODES[changes.type];
+		}
+		if (changes.entityAlias !== undefined) {
+			body.name = changes.entityAlias;
+			body.entityalias = changes.entityAlias;
+		}
+		if (changes.messagePropertyName !== undefined) {
+			body.messagepropertyname = changes.messagePropertyName;
+		}
+		if (changes.columns !== undefined) {
+			body.attributes = changes.columns.length > 0 ? changes.columns.join(",") : null;
+		}
+		return body;
+	};
+	const imageCreateBody = (args) => {
+		const { attributes, ...body } = imagePatchBody(args);
+		return { [IMAGE_STEP_BIND]: `/sdkmessageprocessingsteps(${args.stepId})`, ...body, ...(attributes === null ? {} : { attributes }) };
+	};
+	const applyImageBody = (image, body) => {
+		const has = (column) => column in body;
+		if (has("imagetype")) {
+			image.type = IMAGE_TYPES[body.imagetype] ?? image.type;
+		}
+		if (has("name")) {
+			image.name = body.name;
+		}
+		if (has("entityalias")) {
+			image.entityAlias = body.entityalias;
+		}
+		if (has("messagepropertyname")) {
+			image.messagePropertyName = body.messagepropertyname;
+		}
+		if (has("attributes")) {
+			image.columns = body.attributes ? String(body.attributes).split(",") : [];
+		}
+	};
+	const createSeededImage = (body, solution = null) => {
+		const stepId = boundId(body[IMAGE_STEP_BIND]);
+		const step = seededStep(stepId);
+		const refusedSolution = createInSolution(solution);
+		if (!step) {
+			return { refusal: stepNotFound(stepId) };
+		}
+		if (refusedSolution) {
+			return { refusal: refusedSolution };
+		}
+		if (imageRefusal(step)) {
+			return { refusal: imageRefusal(step) };
+		}
+		for (const column of ["imagetype", "name", "entityalias", "messagepropertyname"]) {
+			if (body[column] === undefined || body[column] === null || body[column] === "") {
+				return { refusal: { status: 400, message: `Required column ${column} is missing. (harness)` } };
+			}
+		}
+		createdImages += 1;
+		const image = { id: guid(4410 + createdImages), type: "PreImage", name: "", entityAlias: "", columns: [], messagePropertyName: "" };
+		applyImageBody(image, body);
+		step.images.push(image);
+		return { step, image };
+	};
+	const patchSeededImage = (id, body) => {
+		const step = stepOfImage(id);
+		if (!step) {
+			return imageNotFound(id);
+		}
+		if (imageRefusal(step)) {
+			return imageRefusal(step);
+		}
+		applyImageBody(
+			step.images.find((image) => image.id === id),
+			body
+		);
+		return null;
+	};
+	const deleteSeededImage = (id) => {
+		const step = stepOfImage(id);
+		if (!step) {
+			return imageNotFound(id);
+		}
+		if (imageRefusal(step)) {
+			return imageRefusal(step);
+		}
+		step.images = step.images.filter((image) => image.id !== id);
+		return null;
+	};
+
+	const REGISTRATION_TABLES = ["account", "contact", "opportunity", "salesorder"];
+	const NO_TABLE_CODE = "none";
+	const STEP_MESSAGE_TABLES = {
+		AddUserToRecordTeam: REGISTRATION_TABLES,
+		Assign: REGISTRATION_TABLES,
+		Associate: REGISTRATION_TABLES,
+		CalculateActualValueOpportunity: ["opportunity"],
+		CalculatePrice: ["opportunity", "salesorder"],
+		CancelSalesOrder: ["salesorder"],
+		ConvertSalesOrderToInvoice: ["salesorder"],
+		Create: REGISTRATION_TABLES,
+		CreateMultiple: REGISTRATION_TABLES,
+		Delete: REGISTRATION_TABLES,
+		Disassociate: REGISTRATION_TABLES,
+		FulfillSalesOrder: ["salesorder"],
+		GenerateInvoiceFromOpportunity: ["opportunity"],
+		GenerateQuoteFromOpportunity: ["opportunity"],
+		GenerateSalesOrderFromOpportunity: ["opportunity"],
+		GetSalesOrderProductsFromOpportunity: ["salesorder"],
+		GrantAccess: REGISTRATION_TABLES,
+		LockSalesOrderPricing: ["salesorder"],
+		Lose: ["opportunity"],
+		Merge: ["account", "contact"],
+		ModifyAccess: REGISTRATION_TABLES,
+		RemoveUserFromRecordTeam: REGISTRATION_TABLES,
+		Retrieve: REGISTRATION_TABLES,
+		RetrieveMultiple: REGISTRATION_TABLES,
+		RetrievePrincipalAccess: REGISTRATION_TABLES,
+		RetrieveSharedPrincipalsAndAccess: REGISTRATION_TABLES,
+		RevokeAccess: REGISTRATION_TABLES,
+		Rollup: ["account", "contact", "opportunity"],
+		SetState: REGISTRATION_TABLES,
+		UnlockSalesOrderPricing: ["salesorder"],
+		Update: REGISTRATION_TABLES,
+		UpdateMultiple: REGISTRATION_TABLES,
+		Upsert: REGISTRATION_TABLES,
+		Win: ["opportunity"],
+	};
+	const STEP_MESSAGE_NAMES = [
+		"AddItemCampaign",
+		"AddItemCampaignActivity",
+		"AddListMembersList",
+		"AddMemberList",
+		"AddMembersTeam",
+		"AddPrincipalToQueue",
+		"AddPrivilegesRole",
+		"AddProductToKit",
+		"AddRecurrence",
+		"AddSolutionComponent",
+		"AddSubstituteProduct",
+		"AddToQueue",
+		"AddUserToRecordTeam",
+		"ApplyRecordCreationAndUpdateRule",
+		"ApplyRoutingRule",
+		"Assign",
+		"Associate",
+		"BackgroundSendEmail",
+		"Book",
+		"BulkDelete",
+		"BulkDetectDuplicates",
+		"CalculateActualValueOpportunity",
+		"CalculatePrice",
+		"CalculateRollupField",
+		"CalculateTotalTimeIncident",
+		"CancelContract",
+		"CancelSalesOrder",
+		"CheckIncomingEmail",
+		"CheckPromoteEmail",
+		"CloneAsPatch",
+		"CloneAsSolution",
+		"CloneContract",
+		"CloneProduct",
+		"CloseIncident",
+		"CloseQuote",
+		"CompoundUpdateDuplicateDetectionRule",
+		"ConvertKitToProduct",
+		"ConvertOwnerTeamToAccessTeam",
+		"ConvertProductToKit",
+		"ConvertQuoteToSalesOrder",
+		"ConvertSalesOrderToInvoice",
+		"CopyCampaign",
+		"CopyCampaignResponse",
+		"CopyDynamicListToStatic",
+		"CopyMembersList",
+		"CopySystemForm",
+		"Create",
+		"CreateActivitiesList",
+		"CreateException",
+		"CreateInstance",
+		"CreateKnowledgeArticleTranslation",
+		"CreateKnowledgeArticleVersion",
+		"CreateMultiple",
+		"CreateWorkflowFromTemplate",
+		"Delete",
+		"DeleteMultiple",
+		"DeleteOpenInstances",
+		"DeliverIncomingEmail",
+		"DeliverPromoteEmail",
+		"Disassociate",
+		"DistributeCampaignActivity",
+		"ExecuteByIdSavedQuery",
+		"ExecuteByIdUserQuery",
+		"ExecuteWorkflow",
+		"ExportSolution",
+		"ExportTranslation",
+		"FulfillSalesOrder",
+		"GenerateInvoiceFromOpportunity",
+		"GenerateQuoteFromOpportunity",
+		"GenerateSalesOrderFromOpportunity",
+		"GenerateSocialProfile",
+		"GetInvoiceProductsFromOpportunity",
+		"GetQuoteProductsFromOpportunity",
+		"GetSalesOrderProductsFromOpportunity",
+		"GetTrackingTokenEmail",
+		"GrantAccess",
+		"ImportSolution",
+		"ImportTranslation",
+		"InstallSampleData",
+		"InstantiateFilters",
+		"InstantiateTemplate",
+		"IsValidStateTransition",
+		"LockInvoicePricing",
+		"LockSalesOrderPricing",
+		"Lose",
+		"MakeAvailableToOrganizationReport",
+		"MakeAvailableToOrganizationTemplate",
+		"MakeUnavailableToOrganizationReport",
+		"MakeUnavailableToOrganizationTemplate",
+		"Merge",
+		"ModifyAccess",
+		"PickFromQueue",
+		"ProcessInboundEmail",
+		"PropagateByExpression",
+		"PublishAll",
+		"PublishDuplicateRule",
+		"PublishProductHierarchy",
+		"PublishTheme",
+		"PublishXml",
+		"QualifyLead",
+		"QualifyMemberList",
+		"QueryExpressionToFetchXml",
+		"ReassignObjectsOwner",
+		"ReassignObjectsSystemUser",
+		"Recalculate",
+		"ReleaseToQueue",
+		"RemoveFromQueue",
+		"RemoveItemCampaign",
+		"RemoveItemCampaignActivity",
+		"RemoveMemberList",
+		"RemoveMembersTeam",
+		"RemoveParent",
+		"RemovePrivilegeRole",
+		"RemoveProductFromKit",
+		"RemoveSolutionComponent",
+		"RemoveSubstituteProduct",
+		"RemoveUserFromRecordTeam",
+		"RenewContract",
+		"RenewEntitlement",
+		"ReplacePrivilegesRole",
+		"Reschedule",
+		"ResetUserFilters",
+		"Retrieve",
+		"RetrieveBusinessHierarchyBusinessUnit",
+		"RetrieveMembersTeam",
+		"RetrieveMultiple",
+		"RetrievePrincipalAccess",
+		"RetrieveSharedPrincipalsAndAccess",
+		"RetrieveSubsidiaryTeamsBusinessUnit",
+		"RetrieveSubsidiaryUsersBusinessUnit",
+		"RetrieveTeamsSystemUser",
+		"RetrieveUnpublished",
+		"RetrieveUnpublishedMultiple",
+		"RetrieveUserQueues",
+		"ReviseQuote",
+		"RevokeAccess",
+		"Rollup",
+		"RouteTo",
+		"SearchByBodyKbArticle",
+		"SearchByKeywordsKbArticle",
+		"SearchByTitleKbArticle",
+		"Send",
+		"SendBulkMail",
+		"SendEmailFromTemplate",
+		"SendFax",
+		"SendFromTemplate",
+		"SendTemplate",
+		"SetBusinessEquipment",
+		"SetBusinessSystemUser",
+		"SetLocLabels",
+		"SetParentBusinessUnit",
+		"SetParentSystemUser",
+		"SetParentTeam",
+		"SetProcess",
+		"SetReportRelated",
+		"SetState",
+		"TransformImport",
+		"TriggerServiceEndpointCheck",
+		"UninstallSampleData",
+		"UnlockInvoicePricing",
+		"UnlockSalesOrderPricing",
+		"UnpublishDuplicateRule",
+		"Update",
+		"UpdateMultiple",
+		"UpdateProductProperties",
+		"UpdateSolutionComponent",
+		"UpdateUserSettingsSystemUser",
+		"Upsert",
+		"ValidateRecurrenceRule",
+		"Win",
+	];
+	const CUSTOM_API_STEP_TYPES = { none: 0, asyncOnly: 1, syncAndAsync: 2 };
+	const STEP_CUSTOM_APIS = [
+		{ name: "contoso_CalculateCreditScore", tables: ["account"], stepType: CUSTOM_API_STEP_TYPES.syncAndAsync },
+		{ name: "contoso_CloseOpportunityAsWon", tables: ["opportunity"], stepType: CUSTOM_API_STEP_TYPES.asyncOnly },
+		{ name: "contoso_GetExchangeRate", tables: [NO_TABLE_CODE], stepType: CUSTOM_API_STEP_TYPES.syncAndAsync },
+		{ name: "contoso_ImportPriceList", tables: [], stepType: CUSTOM_API_STEP_TYPES.syncAndAsync },
+		{ name: "contoso_InternalRecalculate", tables: [], stepType: CUSTOM_API_STEP_TYPES.none },
+		{ name: "contoso_MergeDuplicateContacts", tables: ["contact"], stepType: CUSTOM_API_STEP_TYPES.syncAndAsync },
+		{ name: "contoso_NotifyWarehouse", tables: [], stepType: CUSTOM_API_STEP_TYPES.asyncOnly },
+		{ name: "contoso_RecalculateOrderTotals", tables: ["salesorder"], stepType: CUSTOM_API_STEP_TYPES.syncAndAsync },
+		{ name: "contoso_SendOrderConfirmation", tables: ["salesorder"], stepType: CUSTOM_API_STEP_TYPES.asyncOnly },
+		{ name: "contoso_SyncToErp", tables: [NO_TABLE_CODE], stepType: CUSTOM_API_STEP_TYPES.asyncOnly },
+		{ name: "contoso_ValidateAddress", tables: [NO_TABLE_CODE], stepType: CUSTOM_API_STEP_TYPES.syncAndAsync },
+		{ name: "fabrikam_GetShippingQuote", tables: [], stepType: CUSTOM_API_STEP_TYPES.syncAndAsync },
+		{ name: "fabrikam_SyncOrders", tables: [NO_TABLE_CODE], stepType: CUSTOM_API_STEP_TYPES.syncAndAsync },
+	];
+	const EXCLUDED_STEP_MESSAGES = ["SetStateDynamicEntity", "RemoveRelated", "SetRelated", "Execute"];
+	const stepMessages = [];
+	const seedStepMessage = (name, tables, overrides = {}) => {
+		const index = stepMessages.length;
+		stepMessages.push({
+			id: guid(30000 + index),
+			name,
+			isPrivate: false,
+			customApiStepType: null,
+			filters: tables.map((table, position) => ({ id: guid(40000 + index * 10 + position), table, allowed: true, visible: true })),
+			...overrides,
+		});
+	};
+	for (const name of STEP_MESSAGE_NAMES) {
+		seedStepMessage(name, STEP_MESSAGE_TABLES[name] ?? [NO_TABLE_CODE]);
+	}
+	for (const api of STEP_CUSTOM_APIS) {
+		seedStepMessage(api.name, api.tables, { customApiStepType: api.stepType });
+	}
+	seedStepMessage("Execute", [NO_TABLE_CODE]);
+	seedStepMessage("SetStateDynamicEntity", REGISTRATION_TABLES);
+	seedStepMessage("RemoveRelated", [NO_TABLE_CODE]);
+	seedStepMessage("SetRelated", [NO_TABLE_CODE]);
+	seedStepMessage("RetrieveTimelineWallRecords", ["account", "contact"], { isPrivate: true });
+	seedStepMessage("RetrieveEntity", [NO_TABLE_CODE]);
+	seedStepMessage("RetrieveAttribute", [NO_TABLE_CODE]);
+	seedStepMessage("UpsertMultiple", []);
+	stepMessages.find((message) => message.name === "RetrieveEntity").filters[0].allowed = false;
+	stepMessages.find((message) => message.name === "RetrieveAttribute").filters[0].visible = false;
+	stepMessages.find((message) => message.name === "Retrieve").filters.push({ id: guid(49000), table: "contact", allowed: false, visible: true });
+	const byMessageName = (left, right) => left.name.localeCompare(right.name, undefined, { sensitivity: "base" });
+	const stepFilters = (message) => message.filters.filter((filter) => filter.allowed && filter.visible);
+	const takesSteps = (message) => !message.isPrivate && !EXCLUDED_STEP_MESSAGES.includes(message.name);
+	const customApiAllowsSteps = (message) => message.customApiStepType !== null && message.customApiStepType !== CUSTOM_API_STEP_TYPES.none;
+	const listStepMessages = () =>
+		stepMessages
+			.filter((message) => takesSteps(message) && (stepFilters(message).length > 0 || customApiAllowsSteps(message)))
+			.map((message) => ({ id: message.id, name: message.name, isCustomApi: message.customApiStepType !== null }))
+			.sort(byMessageName);
+	const listMessagesForTable = (table) =>
+		stepMessages
+			.filter(takesSteps)
+			.flatMap((message) => {
+				const filter = stepFilters(message).find((candidate) => candidate.table === table);
+				return filter ? [{ id: message.id, name: message.name, filterId: filter.id }] : [];
+			})
+			.sort(byMessageName);
+	const listTablesForMessage = (messageId) => {
+		const filters = stepFilters(stepMessages.find((message) => message.id === messageId) ?? { filters: [] });
+		const noTable = filters.find((filter) => filter.table === NO_TABLE_CODE);
+		return {
+			tables: filters
+				.filter((filter) => filter.table !== NO_TABLE_CODE)
+				.map((filter) => ({ table: filter.table, filterId: filter.id }))
+				.sort((left, right) => left.table.localeCompare(right.table)),
+			allowsNoTable: noTable !== undefined || filters.length === 0,
+			noTableFilterId: noTable ? noTable.id : null,
+		};
+	};
+	const MESSAGE_PAGE_SIZE = 100;
+	const ELIGIBLE_FILTER_CLAUSE = "iscustomprocessingstepallowed eq true and isvisible eq true";
+	const requestedFilters = (message, path) => (path.includes(ELIGIBLE_FILTER_CLAUSE) ? stepFilters(message) : message.filters);
+	const messageRecordsPage = (path, url) => {
+		const records = stepMessages
+			.filter((message) => !(path.includes("isprivate eq false") && message.isPrivate) && !path.includes(`name ne '${message.name}'`))
+			.map((message) => ({
+				sdkmessageid: message.id,
+				name: message.name,
+				...(path.includes("$expand=sdkmessageid_sdkmessagefilter(")
+					? {
+							sdkmessageid_sdkmessagefilter: requestedFilters(message, path)
+								.slice(0, path.includes("$top=1") ? 1 : undefined)
+								.map((filter) => ({ sdkmessagefilterid: filter.id })),
+						}
+					: {}),
+			}));
+		const skip = Number(path.match(/\$skiptoken=(\d+)/)?.[1] ?? 0);
+		const next = skip + MESSAGE_PAGE_SIZE;
+		return {
+			value: records.slice(skip, next),
+			...(next < records.length ? { "@odata.nextLink": `${url.replace(/&\$skiptoken=\d+$/, "")}&$skiptoken=${next}` } : {}),
+		};
+	};
+	const customApiRecords = () =>
+		stepMessages
+			.filter((message) => message.customApiStepType !== null)
+			.map((message) => ({
+				customapiid: guid(50000 + stepMessages.indexOf(message)),
+				uniquename: message.name,
+				allowedcustomprocessingsteptype: message.customApiStepType,
+			}));
+	const messageFilterRecords = (path) => {
+		const table = path.match(/primaryobjecttypecode eq '([^']+)'/)?.[1];
+		const messageId = path.match(/_sdkmessageid_value eq ([0-9a-f-]{36})/)?.[1];
+		if (!table && !messageId) {
+			return null;
+		}
+		return stepMessages
+			.filter((message) => !messageId || message.id === messageId)
+			.flatMap((message) =>
+				requestedFilters(message, path)
+					.filter((filter) => !table || filter.table === table)
+					.map((filter) => ({
+						sdkmessagefilterid: filter.id,
+						primaryobjecttypecode: filter.table,
+						secondaryobjecttypecode: NO_TABLE_CODE,
+						_sdkmessageid_value: message.id,
+						...(path.includes("$expand=sdkmessageid(")
+							? { sdkmessageid: { sdkmessageid: message.id, name: message.name, isprivate: message.isPrivate } }
+							: {}),
+					}))
+			);
+	};
 
 	const transportEntities = [
 		{
@@ -664,6 +1834,20 @@
 			entitySetName: "systemusers",
 			primaryIdAttribute: "systemuserid",
 			primaryNameAttribute: "fullname",
+		},
+		{
+			logicalName: "salesorder",
+			displayName: "Order",
+			entitySetName: "salesorders",
+			primaryIdAttribute: "salesorderid",
+			primaryNameAttribute: "name",
+		},
+		{
+			logicalName: "opportunity",
+			displayName: "Opportunity",
+			entitySetName: "opportunities",
+			primaryIdAttribute: "opportunityid",
+			primaryNameAttribute: "name",
 		},
 	];
 	const transportViews = [
@@ -789,6 +1973,8 @@
 				queryCol("accountnumber", "Account Number", "String"),
 				queryCol("revenue", "Annual Revenue", "Money"),
 				queryCol("numberofemployees", "Number of Employees", "Integer"),
+				queryCol("creditlimit", "Credit Limit", "Money"),
+				queryCol("creditonhold", "Credit Hold", "Boolean", { options: queryYesNo("No", "Yes") }),
 				queryCol("description", "Description", "Memo"),
 				queryCol("industrycode", "Industry", "Picklist", {
 					options: queryOptions([1, "Accounting"], [2, "Agriculture"], [3, "Broadcasting"], [4, "Consulting"]),
@@ -864,6 +2050,7 @@
 				queryCol("firstname", "First Name", "String"),
 				queryCol("lastname", "Last Name", "String"),
 				queryCol("emailaddress1", "Email", "String"),
+				queryCol("telephone1", "Business Phone", "String"),
 				queryCol("parentcustomerid", "Company Name", "Customer", {
 					targets: [
 						{ logicalName: "account", navigationProperty: "parentcustomerid_account" },
@@ -926,6 +2113,122 @@
 				},
 			],
 		},
+	};
+	const queryCustomerTargets = [
+		{ logicalName: "account", navigationProperty: "customerid_account" },
+		{ logicalName: "contact", navigationProperty: "customerid_contact" },
+	];
+	queryFixtures.salesorder = {
+		columns: [
+			queryCol("salesorderid", "Order", "Uniqueidentifier", { isPrimaryId: true }),
+			queryCol("name", "Name", "String", { isPrimaryName: true }),
+			queryCol("ordernumber", "Order ID", "String"),
+			queryCol("customerid", "Customer", "Customer", { targets: queryCustomerTargets }),
+			queryCol("opportunityid", "Opportunity", "Lookup", { targets: [{ logicalName: "opportunity", navigationProperty: "opportunityid" }] }),
+			queryCol("totalamount", "Total Amount", "Money"),
+			queryCol("totallineitemamount", "Total Detail Amount", "Money"),
+			queryCol("discountpercentage", "Order Discount (%)", "Decimal"),
+			queryCol("discountamount", "Order Discount Amount", "Money"),
+			queryCol("freightamount", "Freight Amount", "Money"),
+			queryCol("requestdeliveryby", "Requested Delivery Date", "DateTime", { behavior: "DateOnly", format: "DateOnly" }),
+			queryCol("datefulfilled", "Date Fulfilled", "DateTime", { behavior: "DateOnly", format: "DateOnly" }),
+			queryCol("ispricelocked", "Prices Locked", "Boolean", { options: queryYesNo("No", "Yes") }),
+			queryCol("statecode", "Status", "State", {
+				options: queryOptions([0, "Active"], [1, "Submitted"], [2, "Canceled"], [3, "Fulfilled"], [4, "Invoiced"]),
+			}),
+			queryCol("statuscode", "Status Reason", "Status", {
+				options: queryOptions([1, "New"], [2, "Pending"], [3, "In Progress"], [4, "No Money"], [100001, "Complete"], [100003, "Invoiced"]),
+			}),
+			queryCol("ownerid", "Owner", "Owner", { targets: [{ logicalName: "systemuser", navigationProperty: "ownerid" }] }),
+			queryCol("createdon", "Created On", "DateTime", { behavior: "UserLocal", format: "DateAndTime" }),
+		],
+		manyToOne: [
+			{
+				schemaName: "opportunity_sales_orders",
+				lookupColumn: "opportunityid",
+				referencedTable: "opportunity",
+				referencedColumn: "opportunityid",
+				navigationProperty: "opportunityid",
+			},
+			{
+				schemaName: "order_customer_accounts",
+				lookupColumn: "customerid",
+				referencedTable: "account",
+				referencedColumn: "accountid",
+				navigationProperty: "customerid_account",
+			},
+			{
+				schemaName: "order_customer_contacts",
+				lookupColumn: "customerid",
+				referencedTable: "contact",
+				referencedColumn: "contactid",
+				navigationProperty: "customerid_contact",
+			},
+		],
+		oneToMany: [],
+		manyToMany: [],
+	};
+	queryFixtures.opportunity = {
+		columns: [
+			queryCol("opportunityid", "Opportunity", "Uniqueidentifier", { isPrimaryId: true }),
+			queryCol("name", "Topic", "String", { isPrimaryName: true }),
+			queryCol("customerid", "Potential Customer", "Customer", { targets: queryCustomerTargets }),
+			queryCol("parentaccountid", "Account", "Lookup", { targets: [{ logicalName: "account", navigationProperty: "parentaccountid" }] }),
+			queryCol("parentcontactid", "Contact", "Lookup", { targets: [{ logicalName: "contact", navigationProperty: "parentcontactid" }] }),
+			queryCol("estimatedvalue", "Est. Revenue", "Money"),
+			queryCol("actualvalue", "Actual Revenue", "Money"),
+			queryCol("closeprobability", "Probability", "Integer"),
+			queryCol("estimatedclosedate", "Est. Close Date", "DateTime", { behavior: "DateOnly", format: "DateOnly" }),
+			queryCol("actualclosedate", "Actual Close Date", "DateTime", { behavior: "DateOnly", format: "DateOnly" }),
+			queryCol("opportunityratingcode", "Rating", "Picklist", { options: queryOptions([1, "Hot"], [2, "Warm"], [3, "Cold"]) }),
+			queryCol("description", "Description", "Memo"),
+			queryCol("statecode", "Status", "State", { options: queryOptions([0, "Open"], [1, "Won"], [2, "Lost"]) }),
+			queryCol("statuscode", "Status Reason", "Status", {
+				options: queryOptions([1, "In Progress"], [2, "On Hold"], [3, "Won"], [4, "Canceled"], [5, "Out-Sold"]),
+			}),
+			queryCol("ownerid", "Owner", "Owner", { targets: [{ logicalName: "systemuser", navigationProperty: "ownerid" }] }),
+			queryCol("createdon", "Created On", "DateTime", { behavior: "UserLocal", format: "DateAndTime" }),
+		],
+		manyToOne: [
+			{
+				schemaName: "opportunity_customer_accounts",
+				lookupColumn: "customerid",
+				referencedTable: "account",
+				referencedColumn: "accountid",
+				navigationProperty: "customerid_account",
+			},
+			{
+				schemaName: "opportunity_customer_contacts",
+				lookupColumn: "customerid",
+				referencedTable: "contact",
+				referencedColumn: "contactid",
+				navigationProperty: "customerid_contact",
+			},
+			{
+				schemaName: "opportunity_parent_account",
+				lookupColumn: "parentaccountid",
+				referencedTable: "account",
+				referencedColumn: "accountid",
+				navigationProperty: "parentaccountid",
+			},
+			{
+				schemaName: "opportunity_parent_contact",
+				lookupColumn: "parentcontactid",
+				referencedTable: "contact",
+				referencedColumn: "contactid",
+				navigationProperty: "parentcontactid",
+			},
+		],
+		oneToMany: [
+			{
+				schemaName: "opportunity_sales_orders",
+				referencedColumn: "opportunityid",
+				referencingTable: "salesorder",
+				referencingColumn: "opportunityid",
+				navigationProperty: "opportunity_sales_orders",
+			},
+		],
+		manyToMany: [],
 	};
 	const queryTableSummaries = () =>
 		transportEntities.map((entity) => ({ ...entity, isIntersect: false })).sort((left, right) => left.displayName.localeCompare(right.displayName));
@@ -1218,6 +2521,8 @@
 	const querySetsFor = (variant = "base") => ({
 		accounts: { logicalName: "account", primaryId: "accountid", rows: QUERY_ACCOUNTS[variant] },
 		contacts: { logicalName: "contact", primaryId: "contactid", rows: queryContacts },
+		salesorders: { logicalName: "salesorder", primaryId: "salesorderid", rows: [] },
+		opportunities: { logicalName: "opportunity", primaryId: "opportunityid", rows: [] },
 	});
 	const unescapeQueryXml = (value) =>
 		value.replace(/&(lt|gt|quot|apos|amp|#\d+);/g, (_, entity) =>
@@ -1942,21 +3247,38 @@
 		"investigate.getTableAutomation": (args) => ({
 			entityLogicalName: args.entityLogicalName,
 			items: [
-				...pluginSteps.slice(0, 2).map((step) => ({
-					id: step.id,
-					name: step.name,
+				...pluginSteps
+					.filter((step) => step.table === args.entityLogicalName)
+					.map((step) => ({
+						id: step.id,
+						name: step.name,
+						kind: "plugin",
+						messages: [step.message],
+						stage: step.stage,
+						stageLabel: { 10: "Pre-validation", 20: "Pre-operation", 40: "Post-operation" }[step.stage] ?? null,
+						mode: step.mode === 1 ? "async" : "sync",
+						rank: step.executionOrder,
+						enabled: step.enabled,
+						isManaged: step.isManaged,
+						filteringAttributes: [...step.filteringColumns],
+						owner: pluginTypeById(step.pluginTypeId).name,
+						description: step.description,
+					})),
+				{
+					id: guid(4999),
+					name: "Contoso.Plugins.Retired: Update of a step the list does not show",
 					kind: "plugin",
-					messages: [step.messageName],
-					stage: step.stage,
-					stageLabel: { 10: "Pre-validation", 20: "Pre-operation", 40: "Post-operation" }[step.stage] ?? null,
-					mode: step.mode === 1 ? "async" : "sync",
-					rank: step.rank,
-					enabled: step.enabled,
-					isManaged: step.isManaged,
-					filteringAttributes: step.filteringAttributes ? step.filteringAttributes.split(",") : [],
-					owner: step.pluginTypeName,
+					messages: ["Update"],
+					stage: 40,
+					stageLabel: "Post-operation",
+					mode: "sync",
+					rank: 9,
+					enabled: true,
+					isManaged: false,
+					filteringAttributes: [],
+					owner: "Contoso.Plugins.Retired",
 					description: null,
-				})),
+				},
 				{
 					id: guid(912),
 					name: "Notify owner on status change",
@@ -2547,6 +3869,7 @@
 					(log) =>
 						(!query.exceptionsOnly || log.exceptionDetails) &&
 						(!query.correlationId || log.correlationId === query.correlationId.toLowerCase()) &&
+						(!query.pluginStepId || log.pluginStepId === query.pluginStepId.toLowerCase()) &&
 						(!query.typeName || log.typeName.toLowerCase().includes(query.typeName.toLowerCase())) &&
 						(!query.messageName || log.messageName.toLowerCase().includes(query.messageName.toLowerCase())) &&
 						(!query.primaryEntity || log.primaryEntity.toLowerCase().includes(query.primaryEntity.toLowerCase()))
@@ -2760,69 +4083,178 @@
 			}
 			return undefined;
 		},
-		"pluginSteps.getSteps": () => pluginSteps.map((step) => ({ ...step })),
-		"pluginSteps.get": (args) => {
+		"pluginRegistration.getRegistration": () => composeRegistration(),
+		"pluginRegistration.getStep": (args) => {
 			const step = pluginSteps.find((candidate) => candidate.id === args.id);
-			return step ? { ...step } : null;
+			return step ? { ...toRegistrationStep(step), assembly: toStepAssembly(step), secureConfiguration: toSecureConfiguration(step) } : null;
 		},
-		"pluginSteps.setState": (args) => {
-			args.ids.forEach((id) => {
-				const step = pluginSteps.find((candidate) => candidate.id === id);
-				if (step) {
-					step.enabled = args.enabled;
-				}
-			});
-			return { updated: args.ids.length, failed: [] };
-		},
-		"pluginPackages.list": () => composePackages(),
-		"pluginPackages.get": (args) => composePackages().find((pkg) => pkg.id === args.id) ?? null,
-		"pluginPackages.update": (args) => {
-			const pkg = pluginPackages.find((candidate) => candidate.id === args.id);
-			if (pkg) {
-				recordUpload(pkg, args.content.length);
-			}
-			return { id: args.id };
-		},
-		"pluginPackages.getLayers": (args) => {
-			const pkg = pluginPackages.find((candidate) => candidate.id === args.id);
+		"pluginRegistration.getLayers": (args) => {
+			const component = registrationLayers(args.id, args.componentName);
+			const layers = component ? component.layers.map((layer) => ({ ...layer })) : [];
 			return {
 				componentId: args.id,
-				solutionComponentName: "PluginPackage",
-				componentName: pkg ? pkg.name : null,
-				layers: pkg ? pkg.layers.map((layer) => ({ ...layer })) : [],
-				hasUnmanagedLayer: pkg ? pkg.layers.some((layer) => !layer.isManaged) : false,
+				solutionComponentName: args.componentName,
+				componentName: component ? component.name : null,
+				layers,
+				hasUnmanagedLayer: layers.some((layer) => !layer.isManaged),
 				unavailable: null,
 			};
 		},
+		"pluginRegistration.listMessages": () => listStepMessages(),
+		"pluginRegistration.listMessagesForTable": (args) => listMessagesForTable(String(args.table).trim().toLowerCase()),
+		"pluginRegistration.listTablesForMessage": (args) => listTablesForMessage(String(args.messageId).toLowerCase()),
+		"pluginRegistration.createStep": (args) => {
+			const body = stepCreateBody(args);
+			logWrite("POST", "sdkmessageprocessingsteps", body);
+			const created = createSeededStep(body, solutionHeaderFor(args.solution));
+			orThrow(created.refusal);
+			return { id: created.step.id };
+		},
+		"pluginRegistration.updateStep": (args) => {
+			const body = stepPatchBody(args.changes);
+			logWrite("PATCH", `sdkmessageprocessingsteps(${args.id})`, body);
+			orThrow(patchSeededStep(args.id, body));
+		},
+		"pluginRegistration.deleteStep": (args) => {
+			logWrite("DELETE", `sdkmessageprocessingsteps(${args.id})`);
+			const secureConfigurationId = seededStep(args.id)?.secureConfiguration?.id;
+			orThrow(deleteSeededStep(args.id));
+			if (secureConfigurationId) {
+				logWrite("DELETE", `sdkmessageprocessingstepsecureconfigs(${secureConfigurationId})`);
+			}
+			const refusal = secureConfigurationId ? deleteSecureConfigurationRow(secureConfigurationId) : null;
+			return { secureConfigurationFailure: refusal ? refusal.message : null };
+		},
+		"pluginRegistration.registerPackage": (args) => {
+			const body = { name: args.name, uniquename: args.name, version: args.version, content: args.content };
+			logPackageCreate("pluginpackages?$select=pluginpackageid", body);
+			const created = createSeededPackage(body, solutionHeaderFor(args.solution));
+			orThrow(created.refusal);
+			return { id: created.package.id };
+		},
+		"pluginRegistration.updatePackage": (args) => updateSeededBuild("package", args),
+		"pluginRegistration.updateAssembly": (args) => updateSeededBuild("assembly", args),
+		"pluginRegistration.deletePackage": (args) => unregisterSeededParent("package", "pluginpackages", args.id),
+		"pluginRegistration.deleteAssembly": (args) => unregisterSeededParent("assembly", "pluginassemblies", args.id),
+		"pluginRegistration.deletePluginType": (args) => unregisterSeededParent("pluginType", "plugintypes", args.id),
+		"pluginRegistration.createSecureConfiguration": (args) => {
+			if (args.stepId === null) {
+				logWrite("POST", "sdkmessageprocessingstepsecureconfigs", { secureconfig: args.value });
+				return { id: createSecureConfigurationRow(args.value).id };
+			}
+			const step = seededStep(args.stepId);
+			if (!step) {
+				orThrow(stepNotFound(args.stepId));
+			}
+			const row = createSecureConfigurationRow(args.value);
+			const body = { [SECURE_CONFIGURATION_BIND]: `/sdkmessageprocessingstepsecureconfigs(${row.id})` };
+			logWrite("POST", "sdkmessageprocessingstepsecureconfigs", { secureconfig: args.value });
+			logWrite("PATCH", `sdkmessageprocessingsteps(${args.stepId})`, body);
+			const refusal = patchSeededStep(args.stepId, body);
+			if (refusal) {
+				deleteSecureConfigurationRow(row.id);
+			}
+			orThrow(refusal);
+			return { id: row.id };
+		},
+		"pluginRegistration.updateSecureConfiguration": (args) => {
+			logWrite("PATCH", `sdkmessageprocessingstepsecureconfigs(${args.id})`, { secureconfig: args.value });
+			orThrow(writeSecureConfigurationRow(args.id, args.value));
+		},
+		"pluginRegistration.deleteSecureConfiguration": (args) => {
+			if (args.stepId !== null) {
+				const body = { [SECURE_CONFIGURATION_BIND]: null };
+				logWrite("PATCH", `sdkmessageprocessingsteps(${args.stepId})`, body);
+				orThrow(patchSeededStep(args.stepId, body));
+			}
+			logWrite("DELETE", `sdkmessageprocessingstepsecureconfigs(${args.id})`);
+			orThrow(deleteSecureConfigurationRow(args.id));
+		},
+		"pluginRegistration.createImage": (args) => {
+			const body = imageCreateBody(args);
+			logWrite("POST", "sdkmessageprocessingstepimages", body);
+			const created = createSeededImage(body, solutionHeaderFor(args.solution));
+			orThrow(created.refusal);
+			return { id: created.image.id };
+		},
+		"pluginRegistration.updateImage": (args) => {
+			const body = imagePatchBody(args.changes);
+			logWrite("PATCH", `sdkmessageprocessingstepimages(${args.id})`, body);
+			orThrow(patchSeededImage(args.id, body));
+		},
+		"pluginRegistration.deleteImage": (args) => {
+			logWrite("DELETE", `sdkmessageprocessingstepimages(${args.id})`);
+			orThrow(deleteSeededImage(args.id));
+		},
+		"pluginRegistration.listSolutions": () => {
+			orThrow(SOLUTIONS_REFUSAL);
+			return listRegistrationSolutions();
+		},
+		"pluginRegistration.getStepSolutions": (args) => listStepSolutions(String(args.id).toLowerCase()),
+		"pluginRegistration.addStepToSolution": (args) => {
+			const body = addStepToSolutionBody(args);
+			logWrite("POST", "AddSolutionComponent", body);
+			orThrow(addSeededStepToSolution(body));
+		},
+		"pluginRegistration.setStepState": (args) => {
+			const failed = [];
+			args.ids.forEach((id) => {
+				console.log("[harness] PATCH", `sdkmessageprocessingsteps(${id})`, JSON.stringify(STEP_STATE_BODIES[args.enabled ? "enabled" : "disabled"]));
+				const refusal = setSeededStepState(id, args.enabled);
+				if (refusal) {
+					failed.push({ id, message: refusal.message });
+				}
+			});
+			return { updated: args.ids.length - failed.length, failed };
+		},
 	};
 
-	const traceTypes = ["Contoso.Plugins.AccountPreCreate", "Contoso.Plugins.ContactPostUpdate", "Contoso.Workflows.SendNotification"];
-	const traceMessages = ["Create", "Update", "Retrieve", "Delete"];
-	const traceEntities = ["account", "contact", "opportunity"];
+	const traceSources = [
+		...pluginSteps.map((step) => ({
+			pluginStepId: step.id,
+			typeName: pluginTypeById(step.pluginTypeId).name,
+			messageName: step.message,
+			primaryEntity: step.table,
+			operationType: 1,
+			mode: step.mode,
+		})),
+		{
+			pluginStepId: guid(4999),
+			typeName: "Contoso.Plugins.Retired",
+			messageName: "Update",
+			primaryEntity: "account",
+			operationType: 1,
+			mode: 0,
+		},
+		{
+			pluginStepId: null,
+			typeName: "Contoso.Workflows.SendNotification",
+			messageName: "Update",
+			primaryEntity: "opportunity",
+			operationType: 2,
+			mode: 1,
+		},
+	];
 	const traceSamples = Array.from({ length: 60 }, (_, i) => {
 		const correlation = guid(1000 + Math.floor(i / 3));
 		const target = guid(5000 + i);
 		const failed = i % 7 === 0;
 		const started = new Date(Date.now() - i * 90000);
+		const source = traceSources[i % traceSources.length];
 		return {
 			id: guid(2000 + i),
 			createdOn: started.toISOString(),
-			typeName: traceTypes[i % 3],
-			messageName: traceMessages[i % 4],
-			primaryEntity: traceEntities[i % 3],
-			operationType: i % 3 === 2 ? 2 : 1,
-			mode: i % 5 === 0 ? 1 : 0,
+			...source,
 			depth: (i % 3) + 1,
 			correlationId: correlation,
 			requestId: guid(3000 + i),
-			pluginStepId: guid(4000 + (i % 6)),
 			executionStart: started.toISOString(),
 			executionDurationMs: 40 + ((i * 37) % 900),
 			constructorDurationMs: 2 + (i % 9),
 			exceptionDetails: failed
-				? `Unhandled exception: System.InvalidOperationException: Record ${target} is locked by ${guid(501)}\n   at ${traceTypes[i % 3]}.Execute(IServiceProvider serviceProvider)`
+				? `Unhandled exception: System.InvalidOperationException: Record ${target} is locked by ${guid(501)}\n   at ${source.typeName}.Execute(IServiceProvider serviceProvider)`
 				: null,
-			messageBlock: `Entering ${traceTypes[i % 3]}\nTarget: ${traceEntities[i % 3]} ${target}\nCorrelation ${correlation}\nInitiating user ${guid(501)}\nDone in ${40 + ((i * 37) % 900)} ms`,
+			messageBlock: `Entering ${source.typeName}\nTarget: ${source.primaryEntity} ${target}\nCorrelation ${correlation}\nInitiating user ${guid(501)}\nDone in ${40 + ((i * 37) % 900)} ms`,
 			configuration: i % 2 ? "mode=verbose" : null,
 			secureConfiguration: null,
 		};
@@ -2926,22 +4358,47 @@
 			},
 			codeTemplates$: { v: 1 },
 			codeTemplateDefaults: { table: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" },
-			recentAreas: ["utilities.admin", "schema.columns", "investigate.access", "utilities.developer"],
+			recentAreas: (
+				new URLSearchParams(location.search).get("recentAreas") ?? "utilities.admin,schema.columns,investigate.access,utilities.developer"
+			).split(","),
 			schemaVersion: 4,
 			environments: seededEnvironments,
 			environments$: { v: 3 },
 			servicePrincipals: seededPrincipals,
 			servicePrincipals$: { v: 1 },
+			...(new URLSearchParams(location.search).get("registrationConfirm") === "off"
+				? { settings: { pluginStepsRequireToggleConfirmation: false }, settings$: { v: 1 } }
+				: {}),
+			...(new URLSearchParams(location.search).get("lastArea") ? { lastVisitedArea: new URLSearchParams(location.search).get("lastArea") } : {}),
+			...(new URLSearchParams(location.search).get("registrationSolution")
+				? {
+						registrationSolutions: {
+							"https://org12345.crm.dynamics.com": new URLSearchParams(location.search).get("registrationSolution"),
+							"https://contoso-dev.crm.dynamics.com": new URLSearchParams(location.search).get("registrationSolution"),
+						},
+						registrationSolutions$: { v: 1 },
+					}
+				: {}),
 		},
 		"local"
 	);
+	const launchStep = (parameter) => {
+		const digits = new URLSearchParams(location.search).get(parameter);
+		return digits && /^\d{4}$/.test(digits) ? guid(Number(digits)) : null;
+	};
+	const traceLaunchFilter = () => {
+		const id = launchStep("traceStep");
+		const typeName = new URLSearchParams(location.search).get("traceType");
+		return id ? { filter: { kind: "step", id, label: `Step ${id.slice(-4)}` } } : typeName ? { filter: { kind: "pluginType", typeName } } : {};
+	};
 	const session = makeArea(
 		{
-			traceViewerLaunch: {
+			traceViewerLaunch: takeLaunch("traceViewerLaunch", "harness-traces") ?? {
 				tabId: 1,
 				orgOrigin: "https://org12345.crm.dynamics.com",
 				environmentName: "org12345",
 				launchedAt: new Date().toISOString(),
+				...traceLaunchFilter(),
 			},
 			transporterLaunch: {
 				tabId: 1,
@@ -2961,7 +4418,13 @@
 				environmentId: null,
 				launchedAt: new Date().toISOString(),
 			},
-			queryBuilderLaunch: takeQueryBuilderLaunch() ?? {
+			pluginRegistrationLaunch: takeLaunch("pluginRegistrationLaunch", "harness-plugin-registration") ?? {
+				tabId: 1,
+				environmentId: new URLSearchParams(location.search).get("registrationConnection") === "environment" ? "env-dev" : null,
+				stepId: launchStep("registrationStep"),
+				launchedAt: new Date().toISOString(),
+			},
+			queryBuilderLaunch: takeLaunch("queryBuilderLaunch", "harness-query-builder") ?? {
 				tabId: 1,
 				environmentId: new URLSearchParams(location.search).get("queryConnection") === "environment" ? "env-dev" : null,
 				fetchXml:
@@ -3080,14 +4543,16 @@
 					{ id: 3, title: "Active Accounts: Sales Hub", url: "https://org12345.crm.dynamics.com/main.aspx?appid=1&pagetype=entitylist&etn=account" },
 				].filter((tab) => !closedTabs.has(tab.id)),
 			create: async ({ url }) => {
-				if (url.includes("query-builder.html")) {
-					const launch = (await session.get("queryBuilderLaunch")).queryBuilderLaunch;
+				for (const [page, name] of Object.entries(launchKeys)) {
+					const launch = url.includes(page) ? (await session.get(name))[name] : null;
 					if (launch) {
-						sessionStorage.setItem("harness:queryBuilderLaunch", JSON.stringify(launch));
+						sessionStorage.setItem(`harness:${name}`, JSON.stringify(launch));
+						console.log("[harness] launch", name, JSON.stringify(launch));
 					}
 				}
 				const harnessUrl = url
 					.replace("query-builder.html", "harness-query-builder.html")
+					.replace("plugin-registration.html", "harness-plugin-registration.html")
 					.replace("results-viewer.html", "harness-results.html")
 					.replace("plugin-traces.html", "harness-traces.html")
 					.replace("data-transporter.html", "harness-transporter.html");

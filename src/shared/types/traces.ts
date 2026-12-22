@@ -17,6 +17,7 @@ export interface TraceQuery {
 	primaryEntity: string;
 	exceptionsOnly: boolean;
 	correlationId: string | null;
+	pluginStepId: string | null;
 }
 
 export const DEFAULT_TRACE_QUERY: TraceQuery = {
@@ -28,6 +29,7 @@ export const DEFAULT_TRACE_QUERY: TraceQuery = {
 	primaryEntity: "",
 	exceptionsOnly: false,
 	correlationId: null,
+	pluginStepId: null,
 };
 
 export interface PluginTraceLog {
@@ -55,9 +57,12 @@ export interface TraceDeleteResult {
 	deleted: number;
 }
 
+export type TraceLaunchFilter = { kind: "step"; id: string; label: string } | { kind: "pluginType"; typeName: string };
+
 export interface TraceViewerLaunch {
 	tabId: number;
 	orgOrigin: string;
 	environmentName: string;
 	launchedAt: string;
+	filter?: TraceLaunchFilter | null;
 }

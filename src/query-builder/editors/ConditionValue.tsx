@@ -30,7 +30,7 @@ import { MultiPicker, Word } from "./Controls";
 import { DraftInput } from "./DraftInput";
 import { useInPane, useQueryEditing } from "./EditingContext";
 import { OptionPicker } from "./Pickers";
-import { SearchPicker } from "./SearchPicker";
+import { QuerySearchPicker } from "./QuerySearchPicker";
 
 const useStyles = makeStyles({
 	group: {
@@ -86,7 +86,7 @@ const SingleValue = ({ label, editor, column, value, onCommit }: SingleValueProp
 		case "choice":
 		case "yesNo":
 			return (
-				<SearchPicker
+				<QuerySearchPicker
 					label={label}
 					kind="value"
 					value={value === "" ? null : choiceValue(value, editor.kind)}
